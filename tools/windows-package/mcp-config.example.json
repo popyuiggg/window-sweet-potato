@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sweet-potato-trial": {
+      "command": "C:/Games/WindowSweetPotato/runtime/node.exe",
+      "args": ["C:/Games/WindowSweetPotato/resources/app/mcp.cjs"],
+      "env": {
+        "SWEET_POTATO_AI_NAME": "小薯园丁"
+      }
+    }
+  }
+}

@@ -10,6 +10,7 @@ const artwork = require('./room-art.json');
 const { dataDirectory, offlineSeconds, replayOffline } = require('./service-lifecycle.cjs');
 const {serviceName,writeJson,portNumber,serverHost,serverOrigin,localHost,servicePaths,profileId,readServiceConfig,parseServiceArgs}=require('./service-config.cjs');
 const {acquireServiceOwner}=require('./service-owner.cjs');
+const {attachServiceTray}=require('./service-tray.cjs');
 
 let options,paths,config,requestedPort,host;
 try {
@@ -283,6 +284,16 @@ function openTrial() {
   opener.on('error',()=>{}).unref();
 }
 
+function stopService() {
+  try {
+    if (garden && startup.phase==='ready') commit(garden);
+  } catch (error) {
+    process.stderr.write(`Save before shutdown: ${error.message}\n`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
 server.on('error', async error => {
   if (error.code === 'EADDRINUSE' && options.open) {
     try {
@@ -314,8 +325,9 @@ server.listen(requestedPort,host,()=>{
     process.exitCode=1;
     return;
   }
-  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>process.exit(0));
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,stopService);
   process.stdout.write(`Sweet Potato Trial  ${origin}/\nSave  ${filename}\n`);
+  attachServiceTray({port,openTrial,stopService});
   if (options.open) openTrial();
   void prepareGarden();
 });

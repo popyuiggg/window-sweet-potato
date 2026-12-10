@@ -1,0 +1,23 @@
+窗边番薯 · Windows x64 免安装试玩版
+
+先完整解压 ZIP。双击 WindowSweetPotato.exe 打开桌面种植角。
+桌面客户端会启动或连接同机的种植服务。打开包裹，把发芽番薯拖进空盆或双击它，就会开始按自然时间生长。
+右上角「桌面摆件」里选一盆，再点「打开桌面摆件」。
+
+种植服务
+关闭桌面客户端后，种植服务继续运行。任务栏右下角「窗边番薯种植服务」的右键菜单可打开网页版或停止服务。图标折叠时，点击任务栏右下角的「^」。
+只想启动服务时，运行 start-service.cmd。网页默认地址是 http://127.0.0.1:43875/。实际地址和端口可从终端或服务托盘图标查看。
+可以在终端运行 start-service.cmd --port 43910。桌面客户端底部的「连接设置」可设置本机端口或连接局域网里的现有服务。
+
+存档和升级
+默认数据目录是 %LOCALAPPDATA%\SweetPotatoTrial，包含 garden-vines.json 和 config.json。
+备份时，先从托盘停止种植服务，再复制这两个文件。升级时，退出桌面客户端和种植服务，然后用新版文件夹启动。新版会继续使用同一个数据目录。
+如果是在源码试玩中种的番薯，停止旧服务后，把旧数据目录里的 garden-vines.json 和 config.json 复制到上面的目录。早期试玩的存档如果叫 garden.json，将它复制过来并改名为 garden-vines.json。
+
+MCP
+使用 mcp-config.example.json 里的配置。把命令和参数里的 C:/Games/WindowSweetPotato 都换成实际解压路径。
+先启动种植服务，再在 AI 客户端里加载 MCP 配置，并请它读取花园。安装包的 MCP 默认会连接同一份本机存档。
+单独指定了数据目录时，为桌面客户端、服务和 MCP 使用相同的 SWEET_POTATO_TRIAL_DATA_DIR 环境变量。AI 显示名可在配置中的 SWEET_POTATO_AI_NAME 修改。
+
+玩法说明位于 resources\app\game\试玩说明.md。
+服务端和 MCP 的详细说明位于 resources\app\docs。

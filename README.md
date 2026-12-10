@@ -29,4 +29,6 @@ npm run desktop
 
 运行 `npm run test:desktop` 可验证桌面连接设置、原生摆件及其与种植角的状态同步。
 
+在 Windows x64 上可执行 `npm run package:windows`，在 `dist/` 生成免安装 ZIP 和 SHA-256 校验文件。包内含图形客户端、独立种植服务、MCP 和运行环境。先按上述步骤构建运行产物，再打包。
+
 内置 MCP 桥接程序的第三方许可见 [第三方声明](game/third-party-notices.txt)。

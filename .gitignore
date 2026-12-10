@@ -1,6 +1,7 @@
 node_modules/
 .cache/
 work/
+dist/
 .env
 .env.*
 *.log
