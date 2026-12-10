@@ -1,0 +1,8 @@
+node_modules/
+.cache/
+work/
+.env
+.env.*
+*.log
+garden-vines.json
+garden-vines.json.tmp

@@ -1,0 +1,9 @@
+Built-in image generation. Both source sprites use transparent backgrounds and are downsampled by the game’s existing sprite pipeline.
+
+gold-sweet-potato.png
+
+Use case: stylized-concept. Generate one transparent isolated 2D pixel-art sprite for an existing hand-painted, warm, rustic pixel farming game. One golden sweet potato hanging vertically from a short brown hemp loop attached around its narrow upward root tip. Make it unmistakably an elongated tapered sweet potato with curved irregular asymmetrical silhouette and tiny natural root scuffs, lower taper curling gently sideways. Honey golden, amber shadows, pale gold upper-left highlights, rich chunky readable pixel clusters, narrow dark brown pixel contour. An antique harvest trophy, no mount or frame, not a small blob, yellow gemstone, coin, chrome or glare. Designed to read at 15×18 logical pixels, make the visual form clear and uncluttered. Centered, full object occupies ~70% of square image, empty transparent surrounding margins; no ground, background, labels, extra objects or drop shadow.
+
+leaf-beetle.png
+
+Use case: stylized-concept. Generate one transparent isolated crisp hand-crafted 2D pixel art sprite of a tiny garden leaf beetle, seen from above in a slightly diagonal pose, head pointing toward upper right. Warm near-black shell with a muted copper stripe and bar highlight, visibly separated narrow black head, two short antennae, six distinct jointed thin legs forming an instantly readable crawling insect silhouette. Match naturalistic earthy cozy farming game sprites, no cute face, no wings spread. Designed to read at 8×8 to 11×10 logical pixels, bold clear contour, prioritize legs and antennae. Single insect centered occupying ~72% of square image, empty true transparent background, no cast shadow, no leaf, no sheet, no lettering. Keep physically plausible body and pronounced legs.

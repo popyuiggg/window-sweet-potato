@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+
+const require=createRequire(import.meta.url);
+const {createGarden,readGarden,changeGarden,advanceClock}=require('../game/garden.cjs');
+const act=(garden,action,params={})=>changeGarden(garden,{action,...params},'玩家').garden;
+const planted=act(act(createGarden(),'open_starter'),'plant_starter',{potId:'pot-1'});
+const playing=act(planted,'set_clock',{running:true});
+const daySeconds=24*60*60;
+assert.equal(playing.clock.daySeconds,daySeconds);
+assert.equal(advanceClock(planted,3600),planted);
+const seconds=15*60;
+const after=advanceClock(playing,seconds);
+assert.equal(after.day,playing.day);
+assert.equal(after.revision,playing.revision);
+assert.equal(after.clock.elapsed,seconds);
+assert.equal(after.pots[0].plant.stress,playing.pots[0].plant.stress);
+assert(after.pots[0].plant.water<playing.pots[0].plant.water);
+assert(Math.abs(playing.pots[0].plant.water-after.pots[0].plant.water-4*seconds/daySeconds)<1e-8);
+
+const legacy=structuredClone(playing);
+legacy.clock={running:true,elapsed:30};
+legacy.pots[0].plant.water=60;
+const migrated=readGarden(legacy);
+assert.equal(migrated.clock.elapsed,daySeconds/2);
+assert.equal(migrated.clock.daySeconds,daySeconds);
+assert.equal(migrated.day,legacy.day);
+assert.equal(migrated.pots[0].plant.water,legacy.pots[0].plant.water);
+const migratedTick=advanceClock(legacy,1);
+assert.equal(migratedTick.clock.elapsed,daySeconds/2+1);
+assert.equal(migratedTick.clock.daySeconds,daySeconds);
+assert.equal(advanceClock(migratedTick,1).clock.elapsed,daySeconds/2+2);
+
+const almost=advanceClock(playing,daySeconds-1);
+assert.equal(almost.day,playing.day);
+const midnight=advanceClock(almost,1);
+assert.equal(midnight.day,playing.day+1);
+assert.equal(midnight.clock.elapsed,0);
+const fast=act(after,'next_day');
+assert.equal(fast.day,midnight.day);
+assert.equal(fast.clock.elapsed,0);
+assert(Math.abs(fast.pots[0].plant.water-midnight.pots[0].plant.water)<1e-8);
+assert.deepEqual(fast.pots[0].plant.nodes,midnight.pots[0].plant.nodes);
+assert.equal(fast.nurseryWater,midnight.nurseryWater);
+console.log('Verified full-day pacing, safe elapsed migration from 60 seconds, gradual water use, and equivalent next-day fast forward.');
