@@ -2,7 +2,8 @@ import { windowState, loadWindowArt, createRoomLayers, paintDesk, flameBounds, p
 import { spriteCells } from './sprites.js';
 import { leafScale, leafSenescenceDays, stressedLeafIds, leafYellowAge } from '../leaf-development.cjs';
 import { sceneWidth, shelf, basketX, foamX, foamVolume, crossesFoam, leafHitsFoam, sizes, deskRail, clamp, potOrigin, vinePose, leafSlots, ageTone, vineStemWidth, vineStemTone, detachedLayout, cuttingLayout } from '../scene-layout.cjs';
-export { windowState, seasonNames } from './window-scene.js';
+export { windowState, seasonNames, noteBoardBounds } from './window-scene.js';
+export { weatherDay, weatherCity, saveWeatherCity, loadDailyWeather } from './daily-weather.js';
 export { leafScale };
 export { vinePose, leafSlots, detachedLayout };
 
@@ -12,6 +13,8 @@ const assets = {};
 const tableTop = 174;
 const foamY = 185, foamWidth = 64;
 const parcelWidth = 44;
+const starterWidth = 24;
+const focusArrowWidth = 13;
 const toolKinds=['water','fertilize','cut','loosen','shovel','spray_pesticide'];
 
 function rect(ctx, x, y, w, h, color) {
@@ -71,8 +74,8 @@ const foliagePalettes = {
   golden:['#79592e','#be913d','#dcb55a','#f1d47e'],
   dry:['#6b5033','#a1844a','#c1a564','#ddc181'],
   damaged1:['#676239','#a1a04d','#bdba5f','#d9d68b'],
-  damaged2:['#8b6c2c','#c6a73d','#e2c353','#efdb82'],
-  damaged3:['#9c7027','#e1b53d','#f7cf53','#ffe894'],
+  damaged2:['#92752c','#cdb345','#e9cb59','#f5e184'],
+  damaged3:['#9d711c','#efc12b','#ffdf3e','#fff089'],
 };
 
 const leafShapes = [
@@ -84,22 +87,83 @@ const leafShapes = [
     highlight:[[3,3],[5,2],[7,3],[8,5],[12,5],[14,7],[8,6],[5,7]]},
 ];
 const foliageSprites=new Map();
+const foliageWidth=27,foliageHeight=22;
+let foliageMaterials=[];
 
-function leafSprite(kind,shapeIndex) {
-  const key=`${kind}:${shapeIndex}`;
+function prepareLeafMaterial(art) {
+  if (!art) return null;
+  const sample=document.createElement('canvas');
+  sample.width=foliageWidth;
+  sample.height=foliageHeight;
+  const ctx=sample.getContext('2d',{willReadFrequently:true});
+  const [, ,w,h]=art.box;
+  const height=Math.min(foliageHeight,Math.round(foliageWidth*h/w));
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(art.sprite,...art.box,0,Math.round((foliageHeight-height)/2),foliageWidth,height);
+  const data=ctx.getImageData(0,0,foliageWidth,foliageHeight).data;
+  const shade=new Uint8Array(foliageWidth*foliageHeight);
+  const opacity=new Uint8Array(shade.length);
+  function alpha(x,y) {
+    return x>=0 && x<foliageWidth && y>=0 && y<foliageHeight?data[(y*foliageWidth+x)*4+3]:0;
+  }
+  for (let y=0;y<foliageHeight;y++) for (let x=0;x<foliageWidth;x++) {
+    const index=y*foliageWidth+x, i=index*4;
+    const a=data[i+3];
+    if (a<106) continue;
+    const edge=Math.min(alpha(x-1,y),alpha(x+1,y),alpha(x,y-1),alpha(x,y+1))<106;
+    const light=clamp((data[i]*.25+data[i+1]*.67+data[i+2]*.08-52)/125,0,1);
+    shade[index]=Math.round(light*(edge ? .79 : 1)*12);
+    opacity[index]=a>178 ? 255 : 168;
+  }
+  return {shade,opacity};
+}
+
+function tintLeaf(ctx,material,palette) {
+  const colors=palette.map(hex=>[1,3,5].map(index=>parseInt(hex.slice(index,index+2),16)));
+  const frame=ctx.createImageData(foliageWidth,foliageHeight);
+  for (let index=0;index<material.shade.length;index++) {
+    const i=index*4,light=material.shade[index]/4;
+    const from=Math.min(2,Math.floor(light)),to=from+1,mix=light-from;
+    for (let channel=0;channel<3;channel++) frame.data[i+channel]=colors[from][channel]*(1-mix)+colors[to][channel]*mix;
+    frame.data[i+3]=material.opacity[index];
+  }
+  ctx.putImageData(frame,0,0);
+}
+
+function scarLeaf(ctx) {
+  const frame=ctx.getImageData(0,0,foliageWidth,foliageHeight);
+  const rust=[[11,14],[12,13],[13,12],[14,12],[15,13],[14,14],[13,15],[12,15],[18,8],[19,8]];
+  for (const [x,y] of rust) {
+    const index=(y*foliageWidth+x)*4;
+    if (frame.data[index+3]===255) frame.data.set([160,102,35],index);
+  }
+  for (const [x,y] of [[12,14],[13,13],[13,14]]) frame.data[(y*foliageWidth+x)*4+3]=0;
+  ctx.putImageData(frame,0,0);
+}
+
+function leafSprite(kind,shapeIndex,scarred) {
+  const key=`${kind}:${shapeIndex}:${scarred}`;
   if (foliageSprites.has(key)) return foliageSprites.get(key);
   const sprite=document.createElement('canvas');
-  sprite.width=17;
-  sprite.height=14;
+  sprite.width=foliageWidth;
+  sprite.height=foliageHeight;
   const ctx=sprite.getContext('2d');
-  const {edge,highlight}=leafShapes[shapeIndex];
-  const [border,base,light,vein]=foliagePalettes[kind];
-  polygon(ctx,edge,border);
-  polygon(ctx,edge.map(([x,y])=>[1.25+x*.86,1.25+y*.83]),base);
-  polygon(ctx,highlight,light);
-  line(ctx,2,7,12,7,vein);
-  line(ctx,5,7,7,5,vein);
-  line(ctx,7,8,9,10,light);
+  const palette=foliagePalettes[kind];
+  const material=foliageMaterials[shapeIndex];
+  if (material) tintLeaf(ctx,material,palette);
+  else {
+    ctx.save();
+    ctx.scale(foliageWidth/17,foliageHeight/14);
+    const {edge,highlight}=leafShapes[shapeIndex];
+    const [border,base,light,vein]=palette;
+    polygon(ctx,edge,border);
+    polygon(ctx,edge.map(([x,y])=>[1.25+x*.86,1.25+y*.83]),base);
+    polygon(ctx,highlight,light);
+    line(ctx,2,7,12,7,vein);
+    line(ctx,5,7,7,5,vein);
+    ctx.restore();
+  }
+  if (scarred) scarLeaf(ctx);
   foliageSprites.set(key,sprite);
   return sprite;
 }
@@ -108,11 +172,12 @@ function leaf(ctx,x,y,angle,size,dry=false,tone=0,damage=0,node=0,yellowAge=null
   const palette=damage?`damaged${damage}`:yellowAge!==null?(yellowAge<leafSenescenceDays/2?'yellowing':'golden')
     :dry?'dry':tone< -1?'mature':tone<0?'shade':tone>0?'young':'green';
   const shape=node%5===3?2:node%3===1?1:0;
+  const scarred=damage===3 && node%5===2;
   ctx.save();
   ctx.translate(Math.round(x*2)/2,Math.round(y*2)/2);
   ctx.rotate(angle);
   ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(leafSprite(palette,shape),0,-7*size,17*size,14*size);
+  ctx.drawImage(leafSprite(palette,shape,scarred),0,-7*size,17*size,14*size);
   ctx.restore();
 }
 
@@ -133,6 +198,19 @@ function tuber(ctx, x, y, scale = 1, sprout = true, spoiled = false) {
   }
 }
 
+function starterPotato(ctx,x,y,scale=1) {
+  const art=assets.starter;
+  const width=Math.round(starterWidth*scale);
+  const height=propHeight('starter',width,Math.round(12*scale));
+  const shoulder=y-height/2;
+  const tipX=x+2*scale,tipY=shoulder-8*scale;
+  line(ctx,x+scale,shoulder+2*scale,tipX,tipY,innerGreen);
+  if (art) paintProp(ctx,'starter',x,Math.round(y+height/2),width);
+  else tuber(ctx,x,y,.55*scale,false);
+  leaf(ctx,tipX,tipY+2*scale,-2.65,.47*scale,false,1,0,0);
+  leaf(ctx,tipX,tipY,-.65,.35*scale,false,1,0,1);
+}
+
 const roomArtUrl=name=>`/room-art/${name}.png`;
 
 export async function loadArt() {
@@ -142,11 +220,17 @@ export async function loadArt() {
     [['celadon','porcelain','indigo','sand'],'small-glazes',2],
     [['vermilion','stoneware','honey','charcoal'],'small-clays',2],
     [toolKinds.map(kind=>`tool-${kind}`),'gardening-tools',3],
+    [['leaf-heart','leaf-pointed','leaf-lobed'],'foliage',3],
+    [['starter'],'starter-sprout'],
+    [['focus-bracket'],'pot-focus-bracket'],
+    [['focus-arrow'],'pot-focus-arrow'],
   ];
   await Promise.all([loadWindowArt(roomArtUrl),...sources.map(async ([keys,name,columns=keys.length])=>{
     const cells=await spriteCells(roomArtUrl(name),columns,keys.length/columns);
     for (const [index,cell] of cells.entries()) if (cell) assets[keys[index]]=cell;
   })]);
+  foliageMaterials=['leaf-heart','leaf-pointed','leaf-lobed'].map(kind=>prepareLeafMaterial(assets[kind]));
+  foliageSprites.clear();
   document.querySelector('.canvas-frame').dataset.roomArt = 'loaded';
 }
 
@@ -266,28 +350,34 @@ function paintStorage(ctx,garden,base,effect,time,options) {
   }
   const ordered=[...stack.filter(box=>box.id!==focused),...stack.filter(box=>box.id===focused)];
   for (const box of ordered) paintBox(box,focused && box.id!==focused ? .45:1,openBox(box));
+  let harvest=[];
   if (options.boxOpen) {
     foamBox(ctx,true);
-    boxContents(ctx,garden.harvest,effect,time);
+    harvest=boxContents(ctx,garden.harvest,effect,time);
   }
   if (removed && time<.48) {
     paintBox(removed,Math.min(1,(.48-time)*7),true);
     object(ctx,effect.kind,removed.x,removed.y-22-Math.sin(time*Math.PI)*23,.48);
   }
+  let starterY;
   if (starter && (garden.starter==='held' || showStarter)) {
     const tuberY=starter.y-52;
-    if (garden.starter==='held') tuber(ctx,starter.x,effect?.type==='open_starter'?starter.y-29-time*23:tuberY,.78);
+    if (garden.starter==='held') {
+      starterY=effect?.type==='open_starter'?starter.y-29-time*23:tuberY;
+      starterPotato(ctx,starter.x,starterY);
+    }
     if (showStarter && base) {
       paintBox(starter,Math.min(1,(.9-time)*5),true);
-      tuber(ctx,starter.x+time*(base.x-starter.x),tuberY+time*(base.y-tuberY)-Math.sin(Math.PI*time)*25,.78*(1-time*.55));
+      starterPotato(ctx,starter.x+time*(base.x-starter.x),tuberY+time*(base.y-tuberY)-Math.sin(Math.PI*time)*25,1-time*.55);
     }
   }
-  return ordered.map(box=>({...box,open:openBox(box)}));
+  return {stack:ordered.map(box=>({...box,open:openBox(box),starterY:box===starter?starterY:undefined})),harvest};
 }
 
 function boxContents(ctx,harvest,effect,time) {
   const count=Math.min(18,harvest.length);
-  if (!count) return;
+  if (!count) return [];
+  const spots=[];
   const illustrated=Boolean(assets['foam-open']);
   const bottom=foamY-(illustrated?22:16);
   const rows=Math.ceil(count/6);
@@ -320,12 +410,15 @@ function boxContents(ctx,harvest,effect,time) {
       const bed=rows-1-row;
       const y=bottom-bed*3.9+(index%3-1)*.85+(col-(items-1)/2)*.26;
       const size=(.19+clamp((crop.grams-86)/165,0,1)*.065)*(1-bed*.07);
+      const angle=[-.42,.29,-.16,.43,.06,-.30][index%6];
+      const sprouted=state.sprouted && crop.sprouted && !crop.spoiled;
       oval(ctx,x+.5,y+1,4.5,1,'#30231d73');
       ctx.save();
       ctx.translate(x,y);
-      ctx.rotate([-.42,.29,-.16,.43,.06,-.30][index%6]);
+      ctx.rotate(angle);
       tuber(ctx,0,0,size,state.sprouted && !state.spoiled,state.spoiled);
       ctx.restore();
+      spots.push({x,y,size,angle,id:crop.id,sprouted});
     }
   }
   ctx.restore();
@@ -340,6 +433,7 @@ function boxContents(ctx,harvest,effect,time) {
   ctx.clip();
   foamBox(ctx,true,false);
   ctx.restore();
+  return spots;
 }
 
 function foamBox(ctx, open, shadow = true) {
@@ -396,7 +490,7 @@ function drawToolSprite(ctx,kind,x,y,extent,angle=0,pivot=[.5,.5]) {
 
 const stemColors={green:['#304632','#829851'],shade:['#304632','#658252'],dry:['#5e4d31','#8c7650']};
 
-function vine(ctx, pot, cut, effect, time, day) {
+function vine(ctx, pot, cut, effect, time, day, pestLeaves, focus) {
   if (!pot.plant) return;
   const plant = pot.plant;
   const pose = vinePose(pot);
@@ -416,6 +510,7 @@ function vine(ctx, pot, cut, effect, time, day) {
       else point.y=foamVolume.top-4;
     }
     const {x,y}=point;
+    if (focus && Math.abs(x-focus.x)<11) focus.top=Math.min(focus.top,y-2);
     points.set(node.id, {...point,scale:newGrowth?Math.max(0,(time-.2)/.8):1});
     if (parent) {
       if (y >= tableTop - 3 && parent.y >= tableTop - 4) line(ctx, parent.x, parent.y + 2, x, y + 2, '#b1855e');
@@ -441,6 +536,17 @@ function vine(ctx, pot, cut, effect, time, day) {
     const join=Math.min(3.2,size*2.6);
     line(ctx,point.x,point.y,x+Math.cos(direction)*join,y+Math.sin(direction)*join,dry || yellowAge!==null?'#90804e':'#728d52');
     leaf(ctx,x,y,direction,size,dry,ageTone(node,ageDay,back),node.pestDamage,node.id,yellowAge);
+    if (pestLeaves && size>=.24) pestLeaves.push({x,y,angle:direction,size,node});
+    if (focus) {
+      const cos=Math.cos(direction),sin=Math.sin(direction);
+      const centerX=x+cos*8.5*size;
+      const halfWidth=(Math.abs(cos)*8.5+Math.abs(sin)*7)*size;
+      if (Math.abs(centerX-focus.x)<halfWidth+focusArrowWidth/2+2) {
+        const centerY=y+sin*8.5*size;
+        const halfHeight=(Math.abs(sin)*8.5+Math.abs(cos)*7)*size;
+        focus.top=Math.min(focus.top,centerY-halfHeight);
+      }
+    }
   }
   if (plant.stress<38) for (const tip of plant.tips) {
     const origin=points.get(tip.node), joint=pose.get(tip.node);
@@ -497,10 +603,17 @@ function detachedVine(ctx, layout, dry, selected) {
   }
 }
 
-export function drawSeedGhost(canvas, seed, day) {
+export function drawTransferGhost(canvas, source, day) {
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled=false;
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  detachedVine(ctx,detachedLayout(seed,53,102,true,1,day),seed.stress>=38,true);
+  if (source.kind==='starter') {
+    starterPotato(ctx,canvas.width/2,canvas.height-15,1.45);
+    return;
+  }
+  const inWater=source.kind==='seed';
+  const layout=detachedLayout(source.item,inWater?53:20,inWater?102:91,inWater,1,day);
+  detachedVine(ctx,layout,source.item.stress>=38 || source.dry,true);
 }
 
 function detachedHit(points, items, layout, day) {
@@ -541,6 +654,11 @@ export function nurseryWaterline(water) { return Math.round(174 - clamp(water,0,
 
 function nursery(ctx, plants, water, day) {
   contactShadow(ctx,basketX,shelf,18);
+  if (assets.basket) {
+    // The woven openings reveal the inner rim rather than the background.
+    rect(ctx,basketX-14,shelf-34,28,3,'#4c3629');
+    rect(ctx,basketX-14,shelf-32,28,1,'#6f4d35');
+  }
   object(ctx,'basket',basketX,shelf);
   const body=14;
   const left=basketX-body,right=basketX+body,bottom=shelf-4;
@@ -683,8 +801,7 @@ function pruning(ctx,pot,effect,time) {
   ctx.restore();
 }
 
-function pesticideMist(ctx,pot,day,time) {
-  const spots=pestSpots(pot,day);
+function pesticideMist(ctx,spots,time) {
   if (!spots.length) return;
   ctx.save();
   ctx.globalAlpha=Math.min(1,time*10,(1-time)*10);
@@ -703,60 +820,70 @@ function atCanvas(event, canvas) {
   return { x: (event.clientX - box.left) / box.width * sceneWidth, y: (event.clientY - box.top) / box.height * sceneHeight };
 }
 
-function pestSpots(pot,day) {
-  if (!Number.isInteger(pot.plant?.pestSince) || pot.plant.stress>=65 || !Number.isFinite(pot.deskX)) return [];
-  const pose=vinePose(pot);
-  const leaves=leafSlots(pot,pose).sort((a,b)=>(b.node.pestDamage ?? 0)-(a.node.pestDamage ?? 0)).slice(0,2);
-  if (!leaves.length) return [potOrigin(pot.kind,pot.deskX)];
-  return leaves.map(({node,angle,length})=>{
-    const point=pose.get(node.id);
-    const reach=length+8*leafScale(node,day);
-    return {x:point.x+Math.cos(angle)*reach,y:point.y+Math.sin(angle)*reach};
+function pestPositions(paths,time) {
+  return paths.map(({x,y,angle,size,phase,potId,opacity})=>{
+    const progress=time/1800+phase;
+    const along=(8+2.7*Math.sin(progress))*size;
+    const across=Math.cos(progress*2)*1.1*size;
+    return {
+      x:Math.round((x+Math.cos(angle)*along-Math.sin(angle)*across)*2)/2,
+      y:Math.round((y+Math.sin(angle)*along+Math.cos(angle)*across)*2)/2,
+      potId,opacity,step:Math.floor(progress*8)%2,
+    };
   });
 }
 
-function paintPests(ctx,pot,day) {
-  for (const {x,y} of pestSpots(pot,day)) {
-    const px=Math.round(x*2)/2,py=Math.round(y*2)/2;
-    ctx.fillStyle='#29251e';
-    ctx.fillRect(px-1,py-.5,2,1.5);
+function paintPests(ctx,spots) {
+  ctx.save();
+  ctx.fillStyle='#29251e';
+  for (const {x,y,opacity,step} of spots) {
+    ctx.globalAlpha=opacity;
+    ctx.fillRect(x-1,y-.5,2,1.5);
     for (let row=-1;row<=1;row++) {
-      ctx.fillRect(px-1.5,py+row,.5,.5);
-      ctx.fillRect(px+1,py+row,.5,.5);
+      const reach=(row+1+step)%2*.5;
+      ctx.fillRect(x-1.5-reach,y+row,.5+reach,.5);
+      ctx.fillRect(x+1,y+row,.5+reach,.5);
     }
   }
+  ctx.restore();
 }
 
-function paintPottedPlant(ctx,pot,active,cut,effect,time,day,options) {
+function paintFocusBracket(ctx,marker,drop=false) {
+  const art=assets['focus-bracket'];
+  if (!art || !marker) return;
+  const width=Math.round(marker.width*.86+9);
+  ctx.save();
+  if (drop) ctx.filter='hue-rotate(43deg)';
+  ctx.drawImage(art.sprite,...art.box,Math.round(marker.x-width/2),shelf-4,width,8);
+  ctx.restore();
+}
+
+function paintPottedPlant(ctx,pot,active,cut,effect,time,day,options,pestPaths,opacity=1) {
   const base=potOrigin(pot.kind,pot.deskX);
   const previousPot=effect?.previousPots?.get(pot.id);
   const ownEffect=effect && (effect.type==='next_day' || effect.potId===pot.id) ? {...effect,previousPot} : undefined;
   const section=active && options.section && pot.kind==='harvest';
   const beforeDig=ownEffect?.type==='shovel' && time<.5 && previousPot?.plant;
-  contactShadow(ctx,base.x,shelf,Math.round(sizes[pot.kind][0]*.53));
+  const pestLeaves=pestPaths && Number.isInteger(pot.plant?.pestSince) && pot.plant.stress<65 ? [] : null;
+  const [width,height]=sizes[pot.kind];
+  const focus=active?{x:base.x,top:shelf-height,width}:null;
+  contactShadow(ctx,base.x,shelf,Math.round(width*.53));
   object(ctx,section && assets.section?'section':pot.kind,base.x,shelf);
   if (section) soilCutaway(ctx,beforeDig?previousPot:pot,day,ownEffect,time);
   if (beforeDig) {
     ctx.save();
     ctx.globalAlpha=Math.max(.05,1-time*2);
-    vine(ctx,previousPot,null,null,1,day);
+    vine(ctx,previousPot,null,null,1,day,null,focus);
     ctx.restore();
-  } else vine(ctx,pot,active?cut:null,ownEffect,time,day);
-  paintPests(ctx,pot,day);
-  if (active) {
-    const [width,height]=sizes[pot.kind];
-    const left=Math.floor(base.x-width/2-3);
-    const right=Math.ceil(base.x+width/2+2);
-    function corners(y,top) {
-      const cap=top?y:y+4;
-      rect(ctx,left,y,2,5,'#fee6a4');
-      rect(ctx,left,cap,4,1,'#fee6a4');
-      rect(ctx,right,y,2,5,'#fee6a4');
-      rect(ctx,right-2,cap,4,1,'#fee6a4');
+  } else vine(ctx,pot,active?cut:null,ownEffect,time,day,pestLeaves,focus);
+  if (pestLeaves) {
+    pestLeaves.sort((a,b)=>(b.node.pestDamage ?? 0)-(a.node.pestDamage ?? 0));
+    const leaves=pestLeaves.length ? pestLeaves.slice(0,2) : [{x:base.x-3,y:base.y,angle:0,size:.36,node:{id:0}}];
+    for (const {x,y,angle,size,node} of leaves) {
+      pestPaths.push({x,y,angle,size,phase:pot.deskX*.037+node.id*1.9,potId:pot.id,opacity});
     }
-    if (options.digPreview) corners(shelf-height-2,true);
-    corners(shelf-3,false);
   }
+  return focus;
 }
 
 export function drawPotGhost(canvas,pot,day) {
@@ -801,8 +928,10 @@ export function createView(canvas) {
   flameBase.height=flameHeight*2;
   const flameCtx=flameBase.getContext('2d');
   let flameLit=false, flamePhase=0, flameTimer;
+  let pestPaths=[], visiblePests=[];
+  let selectionMarker, dropMarker, arrowY, overlayTime=0, overlayTimer;
   let scene;
-  let visibleStack=[];
+  let visibleStack=[], visibleHarvest=[];
   let leafCount=-1,lastLeaf;
   let pointX=0,pointY=0,goalX=0,goalY=0,wallX=0,wallY=0,skyX=0,skyY=0,frameId,lastFrame;
   function repaintFlame() {
@@ -828,19 +957,82 @@ export function createView(canvas) {
       syncFlame();
     },126);
   }
-  if (canvas.isConnected) {
-    document.addEventListener('visibilitychange',syncFlame);
-    motionPreference.addEventListener('change',syncFlame);
+  function paintOutdoorLayer(layer,depth) {
+    const x=Math.round(skyX*depth*2)/2,y=Math.round(skyY*depth*2)/2;
+    display.drawImage(layer,x,y,sceneWidth,sceneHeight);
   }
-  function compose() {
-    display.drawImage(room.sky,skyX,skyY,sceneWidth,sceneHeight);
+  function paintRoom() {
+    paintOutdoorLayer(room.sky,.6);
+    paintOutdoorLayer(room.clouds,.6);
+    paintOutdoorLayer(room.landscape,.85);
+    paintOutdoorLayer(room.near,1.2);
     display.drawImage(room.wall,wallX-room.wallPadding,wallY-room.wallPadding);
     display.drawImage(foreground,0,0,sceneWidth,sceneHeight);
+    paintFocusBracket(display,selectionMarker,dropMarker?.x===selectionMarker?.x);
+    if (dropMarker?.x!==selectionMarker?.x) paintFocusBracket(display,dropMarker,true);
+  }
+  function positionOverlays() {
+    visiblePests=pestPositions(pestPaths,overlayTime);
+    if (selectionMarker && assets['focus-arrow']) {
+      const bob=Math.round(1.75*(1-Math.cos(overlayTime*Math.PI/820)));
+      const bottom=Math.max(propHeight('focus-arrow',focusArrowWidth,9)+7,Math.round(selectionMarker.top)-7);
+      arrowY=bottom-bob;
+    } else arrowY=undefined;
+  }
+  function paintOverlays() {
+    paintPests(display,visiblePests);
+    if (arrowY!==undefined) paintProp(display,'focus-arrow',selectionMarker.x,arrowY,focusArrowWidth);
+  }
+  function repaintOverlays() {
+    // Restore just the patches covered by the previous animation frame.
+    display.save();
+    display.beginPath();
+    if (room.weatherAnimating) display.rect(...room.weatherBounds);
+    for (const {x,y} of visiblePests) display.rect(x-3,y-3,6,6);
+    if (arrowY!==undefined) {
+      const height=propHeight('focus-arrow',focusArrowWidth,9);
+      display.rect(selectionMarker.x-focusArrowWidth/2-2,arrowY-height-1,focusArrowWidth+4,height+2);
+    }
+    display.clip();
+    if (room.weatherAnimating) room.paintWeather(overlayTime);
+    paintRoom();
+    if (flameLit) repaintFlame();
+    display.restore();
+    positionOverlays();
+    paintOverlays();
+  }
+  function syncOverlays() {
+    if ((!pestPaths.length && arrowY===undefined && !room.weatherAnimating) || !canvas.isConnected || document.hidden || motionPreference.matches) {
+      clearTimeout(overlayTimer);
+      overlayTimer=undefined;
+      return;
+    }
+    if (overlayTimer!==undefined) return;
+    const interval=arrowY!==undefined?72:room.weatherAnimating?90:180;
+    overlayTimer=setTimeout(()=>{
+      overlayTimer=undefined;
+      if (!canvas.isConnected || document.hidden || motionPreference.matches) return;
+      overlayTime+=interval;
+      repaintOverlays();
+      syncOverlays();
+    },interval);
+  }
+  function syncMotion() {
+    syncFlame();
+    syncOverlays();
+  }
+  if (canvas.isConnected) {
+    document.addEventListener('visibilitychange',syncMotion);
+    motionPreference.addEventListener('change',syncMotion);
+  }
+  function compose() {
+    paintRoom();
     if (flameLit) {
       flameCtx.drawImage(canvas,flameX*2,flameY*2,flameWidth*2,flameHeight*2,0,0,flameBase.width,flameBase.height);
       repaintFlame();
     }
-    syncFlame();
+    paintOverlays();
+    syncMotion();
   }
   function frame(now) {
     const ease=1-Math.exp(-Math.min(48,now-lastFrame)/62);
@@ -890,43 +1082,61 @@ export function createView(canvas) {
       if (!flameLit) flamePhase=0;
       canvas.dataset.season=String(outside.season);
       canvas.dataset.period=outside.period;
-      const lightingChanged=room.update(outside,lampStrength,garden?.goldSweetPotatoes ?? 0,garden?.driedSweetPotatoes ?? 0);
+      canvas.dataset.weather=outside.weather;
+      canvas.dataset.windy=String(outside.windy);
+      canvas.dataset.frost=outside.iceGrowth>0 ? outside.heart && outside.iceGrowth>.45?'heart':'ice' : 'none';
+      const noteAuthors=garden?.notes?.slice(-3).map(note=>note.actor);
+      const lightingChanged=room.update(outside,lampStrength,garden?.goldSweetPotatoes ?? 0,garden?.driedSweetPotatoes ?? 0,noteAuthors);
+      if (lightingChanged) room.paintWeather(overlayTime);
       if (!garden) {
         front.clearRect(0,0,sceneWidth,sceneHeight);
         front.drawImage(room.desk,0,0);
         scene=undefined;
+        pestPaths=[];
+        selectionMarker=dropMarker=undefined;
+        visibleStack=visibleHarvest=[];
+        positionOverlays();
         compose();
         return;
       }
       const base = pot && potOrigin(pot.kind,pot.deskX ?? 180);
       const leafDay = garden.day + (garden.clock?.elapsed ?? 0)/(garden.clock?.daySeconds || 86400);
       const section = Boolean(options.section && pot?.kind === 'harvest');
-      const sceneKey=[garden,pot,cut,effect,time,leafDay,section,options.boxOpen,options.parcelFocus,options.digPreview,options.selectedCutting,options.wiltedCuttings];
+      const sceneKey=[garden,pot,cut,effect,time,leafDay,section,options.boxOpen,options.parcelFocus,options.selectedCutting,options.wiltedCuttings,options.dropTarget];
       if (!lightingChanged && scene?.every((part,index)=>part===sceneKey[index])) return;
       scene=sceneKey;
+      pestPaths=[];
       ctx.clearRect(0,0,sceneWidth,sceneHeight);
       const water = garden.nurseryWater ?? Math.max(0,...garden.nursery.map(seed=>seed.water ?? 0));
       const previousWater = effect?.previousWater ?? water;
       nursery(ctx,garden.nursery,previousWater+(water-previousWater)*time,leafDay);
       const active=Number.isFinite(pot?.deskX);
-      const others=garden.pots.filter(item=>item.id!==pot?.id && Number.isFinite(item.deskX));
+      const dropPot=garden.pots.find(item=>item.id===options.dropTarget && Number.isFinite(item.deskX));
+      const accepting=dropPot?.id!==pot?.id?dropPot:undefined;
+      dropMarker=options.dropTarget==='basket'?{x:basketX,width:sizes.basket[0]}
+        :dropPot && {x:dropPot.deskX,width:sizes[dropPot.kind][0]};
+      const others=garden.pots.filter(item=>item!==accepting && item.id!==pot?.id && Number.isFinite(item.deskX));
       if (active && others.length) {
         secondaryCtx.clearRect(0,0,sceneWidth,sceneHeight);
-        for (const item of others) paintPottedPlant(secondaryCtx,item,false,null,effect,time,leafDay,options);
+        for (const item of others) paintPottedPlant(secondaryCtx,item,false,null,effect,time,leafDay,options,pestPaths,.5);
         ctx.save();
         ctx.globalAlpha=.5;
         ctx.drawImage(secondary,0,0,sceneWidth,sceneHeight);
         ctx.restore();
-      } else for (const item of others) paintPottedPlant(ctx,item,false,null,effect,time,leafDay,options);
-      if (active) paintPottedPlant(ctx,pot,true,cut,effect,time,leafDay,options);
-      visibleStack=paintStorage(ctx,garden,base,effect,time,options);
+      } else for (const item of others) paintPottedPlant(ctx,item,false,null,effect,time,leafDay,options,pestPaths);
+      if (accepting) paintPottedPlant(ctx,accepting,false,null,effect,time,leafDay,options,pestPaths);
+      selectionMarker=active?paintPottedPlant(ctx,pot,true,cut,effect,time,leafDay,options,pestPaths):undefined;
+      positionOverlays();
+      const storage=paintStorage(ctx,garden,base,effect,time,options);
+      visibleStack=storage.stack;
+      visibleHarvest=storage.harvest;
       garden.cuttings.forEach((cutting,index) => detachedVine(ctx,cuttingLayout(cutting,index,leafDay),options.wiltedCuttings?.has(cutting.id),options.selectedCutting===cutting.id));
       if ((effect?.type === 'water' || effect?.type === 'fertilize') && (effect.basket || Number.isFinite(pot?.deskX))) {
         watering(ctx, effect.basket ? basketX : base.x, effect.basket ? shelf - 37 : base.y, time, effect.type === 'fertilize');
       }
       if ((effect?.type === 'loosen' || effect?.type === 'shovel') && Number.isFinite(pot?.deskX)) workingSoil(ctx, base.x, base.y, time, effect.type === 'shovel');
       if (effect?.type==='cut' && pot?.id===effect.potId && Number.isFinite(pot?.deskX)) pruning(ctx,pot,effect,time);
-      if (effect?.type==='spray_pesticide' && pot?.id===effect.potId) pesticideMist(ctx,pot,leafDay,time);
+      if (effect?.type==='spray_pesticide' && pot?.id===effect.potId) pesticideMist(ctx,visiblePests.filter(pest=>pest.potId===pot.id),time);
       renderFallen(garden.fallenLeaves ?? [],effect,time);
       paintDesk(front,room.desk,actors,ctx,shadow,outside,lampStrength);
       compose();
@@ -958,8 +1168,32 @@ export function createView(canvas) {
       if (boxOpen && foam) return 'box';
       if (this.parcelAt(event,garden)) return 'parcel';
       if (foam) return 'box';
-      if (Math.abs(x - basketX) <= 20 && y >= shelf - sizes.basket[1] - 3 && y <= shelf + 3) return 'basket';
+      if (this.basketAt(event)) return 'basket';
       return this.potAt(event,garden) ? 'pot' : null;
+    },
+    basketAt(event) {
+      const {x,y}=atCanvas(event,canvas);
+      return Math.abs(x-basketX)<=20 && y>=shelf-sizes.basket[1]-3 && y<=shelf+3;
+    },
+    starterAt(event) {
+      const starter=visibleStack.find(box=>Number.isFinite(box.starterY));
+      if (!starter) return false;
+      const {x,y}=atCanvas(event,canvas);
+      return Math.abs(x-starter.x)<=starterWidth/2+2 && y>=starter.starterY-22 && y<=starter.starterY+8;
+    },
+    harvestAt(event) {
+      if (!visibleHarvest.length) return;
+      const {x,y}=atCanvas(event,canvas);
+      const illustrated=Boolean(assets['foam-open']);
+      if (y<(illustrated?145:155) || y>(illustrated?162:169) || Math.abs(x-foamX)>28) return;
+      const spot=visibleHarvest.findLast(crop=>{
+        const dx=x-crop.x,dy=y-crop.y,cos=Math.cos(crop.angle),sin=Math.sin(crop.angle);
+        const u=(dx*cos+dy*sin)/crop.size,v=(-dx*sin+dy*cos)/crop.size;
+        const body=(u/21)**2+(v/12)**2<=1;
+        const sprout=crop.sprouted && ((u-8)/12)**2+((v+17)/11)**2<=1;
+        return body || sprout;
+      });
+      if (spot?.sprouted) return spot.id;
     },
     parcelAt(event,garden) {
       const {x,y}=atCanvas(event,canvas);
@@ -978,9 +1212,9 @@ export function createView(canvas) {
         return Math.abs(x-pot.deskX)<=w/2+2 && y>=shelf-h-3 && y<=shelf+4;
       });
     },
-    pestAt(event,garden,day) {
+    pestAt(event) {
       const {x,y}=atCanvas(event,canvas);
-      return garden.pots.findLast(pot=>pestSpots(pot,day).some(point=>Math.hypot(x-point.x,y-point.y)<=5))?.id;
+      return visiblePests.findLast(point=>Math.hypot(x-point.x,y-point.y)<=5)?.potId;
     },
     deskX(event) {
       const {x,y}=atCanvas(event,canvas);
@@ -1001,7 +1235,9 @@ export function createView(canvas) {
       return detachedHit(atCanvas(event,canvas),garden.cuttings,cuttingLayout,garden.day);
     },
     seedlingAt(event,garden) {
-      return detachedHit(atCanvas(event,canvas),garden.nursery,nurseryLayout,garden.day+(garden.clock?.elapsed ?? 0)/(garden.clock?.daySeconds || 86400));
+      const point=atCanvas(event,canvas);
+      if (point.y>shelf-33 || this.potAt(event,garden)) return;
+      return detachedHit(point,garden.nursery,nurseryLayout,garden.day+(garden.clock?.elapsed ?? 0)/(garden.clock?.daySeconds || 86400));
     },
   };
 }

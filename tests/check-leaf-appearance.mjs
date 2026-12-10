@@ -49,8 +49,9 @@ try {
     const options={window:windowState(garden.day,{period:'day'})};
     let leaves=[];
     CanvasRenderingContext2D.prototype.drawImage=function(source,...args) {
-      if (source instanceof HTMLCanvasElement && source.width===17 && source.height===14 && args.length===4) {
-        leaves.push({width:args[2],pixels:source.getContext('2d').getImageData(5,6,1,1).data.join(',')});
+      if (source instanceof HTMLCanvasElement && source.width===27 && source.height===22 && args.length===4) {
+        const {data}=source.getContext('2d').getImageData(0,0,source.width,source.height);
+        leaves.push({width:args[2],pixels:data.join(',')});
       }
       return draw.apply(this,[source,...args]);
     };

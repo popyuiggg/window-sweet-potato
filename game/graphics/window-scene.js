@@ -1,9 +1,16 @@
 import { spriteCells } from './sprites.js';
+import noticeBoard from '../room-art/notice-board.png';
+import windowFrost from '../room-art/window-frost.png';
+import frostHeart from '../room-art/frost-heart.png';
+import landscapeAtlas from '../room-art/window-landscape.png';
+import branchesAtlas from '../room-art/window-branches.png';
+import { weatherProfiles, weatherLighting, paintSky, paintClouds, paintMist, paintPrecipitation, paintGusts } from './window-weather.js';
 
 const width = 384, height = 206;
 const wallPadding = 4;
 const lampX = 367, lampFoot = 49, lampLightY = 33;
 export const flameBounds=[lampX-5,31,10,11];
+export const noteBoardBounds=[183,48,40,32];
 export const seasonNames = ['春', '夏', '秋', '冬'];
 export const periods = { dawn: 6.5, day: 12, dusk: 18, night: 23 };
 const periodNames = { dawn: '清晨', day: '白昼', dusk: '黄昏', night: '夜晚' };
@@ -17,13 +24,32 @@ const lights = {
 const keyframes = [[0,'night'],[4.7,'night'],[6.5,'dawn'],[9.5,'day'],[15.3,'day'],[18,'dusk'],[20.4,'night'],[24,'night']];
 const color = (rgb, alpha = 1) => `rgba(${rgb.map(Math.round).join(',')},${alpha})`;
 
-export function windowState(day, preview = {}, clock = new Date()) {
-  const number = Math.max(0, (day || 1) - 1);
-  const automatic = Math.floor(number / 28) % 4;
+function calendarRoll(key) {
+  let mixed=Math.imul(key ^ 0x9e3779b9,0x85ebca6b);
+  mixed=Math.imul(mixed ^ mixed>>>13,0xc2b2ae35);
+  return ((mixed ^ mixed>>>16)>>>0)/2**32;
+}
+
+export function windowState(_day, preview = {}, clock = new Date(), dailyWeather, dailyWind=false) {
+  const month=clock.getMonth();
+  const automatic=Math.floor(((month+10)%12)/3);
   const season = Number.isInteger(preview.season) && preview.season >= 0 && preview.season < seasonNames.length ? preview.season : automatic;
   const localHour = clock.getHours() + clock.getMinutes() / 60 + clock.getSeconds() / 3600;
   const hour = Object.hasOwn(periods, preview.period) ? periods[preview.period] : localHour;
   const period = hour < 5 || hour >= 20 ? 'night' : hour < 9 ? 'dawn' : hour < 16.8 ? 'day' : 'dusk';
+  const dayKey=Date.UTC(clock.getFullYear(),month,clock.getDate())/86400000;
+  const weatherRoll=calendarRoll(dayKey*4+Math.floor(localHour/6));
+  const automaticWeather=weatherRoll<.46?'clear':weatherRoll<.65?'cloudy':weatherRoll<.76?'overcast'
+    :weatherRoll<.81?'fog':weatherRoll<.86?'wind':season===3?'snow':'rain';
+  const previewWeather=Object.hasOwn(weatherProfiles,preview.weather);
+  const realWeather=Object.hasOwn(weatherProfiles,dailyWeather);
+  const weather=previewWeather?preview.weather:realWeather?dailyWeather:automaticWeather;
+  const windy=weather==='wind' || (!previewWeather && realWeather && dailyWind);
+  const nightKey=dayKey-Number(hour<5);
+  const ice=season===3 && period==='night' && calendarRoll(nightKey*5+1)<.33;
+  const heart=ice && calendarRoll(nightKey*7+3)<.016;
+  const nightHours=(hour+4)%24;
+  const iceGrowth=ice?Math.min(clamp((nightHours-.5)/2.4,0,1),clamp((9-nightHours)/1.25,0,1)):0;
   const minute = Math.floor(hour * 60 + .0001);
   const clockLabel = `${String(Math.floor(minute / 60)).padStart(2,'0')}:${String(minute % 60).padStart(2,'0')}`;
   const next = keyframes.findIndex(([time]) => time > hour);
@@ -37,28 +63,31 @@ export function windowState(day, preview = {}, clock = new Date()) {
   }));
   const nightProgress=hour>=19.8 ? clamp((hour-19.8)/1.2,0,1) : clamp((5.9-hour)/1.1,0,1);
   const moonlight=nightProgress**2*(3-2*nightProgress);
-  return { season, hour, period, month:clock.getMonth(), moonlight, light, clockLabel, label: `${seasonNames[season]} · ${periodNames[period]}`,
-    year: Math.floor(number / 112) + 1, seasonalDay: number % 28 + 1 };
+  const dateLabel=`${clock.getFullYear()} 年 ${month+1} 月 ${clock.getDate()} 日`;
+  const weatherLabel=weatherProfiles[weather].label+(windy && weather!=='wind'?' · 大风':'');
+  return { season, hour, period, month, weather, weatherLabel, windy, ice, heart, iceGrowth,
+    moonlight, light:weatherLighting(light,weather,moonlight), clockLabel, dateLabel, label: `${seasonNames[season]} · ${periodNames[period]}` };
 }
 
 const fallbackPanes = [[33,24,46,44],[86,24,50,44],[33,73,46,42],[86,73,50,42]];
 let art = { panes: fallbackPanes };
 
 export async function loadWindowArt(getUrl) {
-  async function decode(name) {
+  async function decode(url) {
     const image = new Image();
-    image.src=getUrl(name);
+    image.src=url;
     try { await image.decode(); return image; }
     catch { return null; }
   }
-  const [room,views,lamps,early,late,gold,netCells]=await Promise.all([
-    decode('pixel-room'),decode('seasons'),spriteCells(getUrl('hanging-lamp'),2),
+  const [room,views,landscape,branches,lamps,early,late,gold,netCells,board,frost,heart]=await Promise.all([
+    decode(getUrl('pixel-room')),decode(getUrl('seasons')),decode(landscapeAtlas),decode(branchesAtlas),spriteCells(getUrl('hanging-lamp'),2),
     spriteCells(getUrl('wall-art-early'),3,2),spriteCells(getUrl('wall-art-late'),3,2),spriteCells(getUrl('gold-trophy')),
-    spriteCells(getUrl('drying-net'),2,2),
+    spriteCells(getUrl('drying-net'),2,2),spriteCells(noticeBoard),spriteCells(windowFrost),spriteCells(frostHeart),
   ]);
   const paintings=Array.from({length:12},(_,month)=>month<6?early[month]:late[month-6]);
   const dryingNets=netCells.map(bakeDryingNet);
-  art={room,views,lamps,litGlass:lamps[1] && prepareLampGlass(lamps[1]),paintings,gold:gold[0],dryingNets,panes:room?findPanes(room):fallbackPanes};
+  art={room,views,landscape,branches,lamps,litGlass:lamps[1] && prepareLampGlass(lamps[1]),paintings,gold:gold[0],dryingNets,board:board[0],
+    frost:frost[0],heart:heart[0],panes:room?findPanes(room):fallbackPanes};
 }
 
 function findPanes(image) {
@@ -89,34 +118,37 @@ function findPanes(image) {
   return areas;
 }
 
-function drawOutside(ctx, state, bounds, tile) {
-  const {left,top,right,bottom} = bounds;
-  const w=right-left,h=bottom-top;
-  const margin=6;
-  ctx.fillStyle=['#a5c99e','#77a88b','#c98257','#abc2ca'][state.season];
-  ctx.fillRect(left-margin,top-margin,w+margin*2,h+margin*2);
-  if (tile) ctx.drawImage(tile,left-margin,top-margin,w+margin*2,h+margin*2);
-  ctx.fillStyle=color(state.light.tint,clamp(state.light.veil*.83+state.light.lantern*.21,0,.76));
-  ctx.fillRect(left-margin,top-margin,w+margin*2,h+margin*2);
-  if (state.moonlight>0) {
-    ctx.globalCompositeOperation='saturation';
-    ctx.fillStyle=color([110,110,110],state.moonlight*.6);
-    ctx.fillRect(left-margin,top-margin,w+margin*2,h+margin*2);
-    ctx.globalCompositeOperation='source-over';
-    ctx.fillStyle=color([16,23,36],state.moonlight*.19);
-    ctx.fillRect(left-margin,top-margin,w+margin*2,h+margin*2);
+const precipitationSeeds=Array.from({length:58},(_,index)=>({
+  x:calendarRoll(index*3+1),y:calendarRoll(index*3+2),depth:calendarRoll(index*3+3),
+}));
+
+function paintWindowIce(ctx,panes,state) {
+  if (!state.iceGrowth || !art.frost) return;
+  ctx.save();
+  ctx.filter='brightness(1.25) saturate(.82)';
+  for (const [index,[x,y,w,h]] of panes.entries()) {
+    ctx.save();
+    ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+    const {sprite,box}=art.frost;
+    const extent=Math.round(w*(index<2 ? .47 : .75));
+    const size=Math.min(Math.round(extent*box[3]/box[2]),h-1);
+    const exposed=Math.ceil(size*state.iceGrowth);
+    ctx.beginPath();ctx.rect(x,y+h-exposed,w,exposed);ctx.clip();
+    ctx.globalAlpha=index<2 ? .55 : .78;
+    const flip=index%2===1;
+    ctx.translate(flip?x+w-1:x+1,y+h-size);
+    if (flip) ctx.scale(-1,1);
+    ctx.drawImage(sprite,...box,0,0,extent,size);
+    ctx.restore();
   }
-  ctx.globalCompositeOperation='screen';
-  glow(ctx,left+w*.53,top+h*.19,w*.79,h*.52,.24,state.light.ray,state.light.beam*.28);
-  ctx.globalCompositeOperation='source-over';
-  if (state.light.lantern > .65) {
-    ctx.fillStyle='#e4e9ca99';
-    for (const [x,y] of [[.16,.18],[.29,.10],[.61,.21],[.68,.13],[.90,.15]]) ctx.fillRect(Math.round(left+w*x),Math.round(top+h*y),1,1);
+  if (state.heart && art.heart && state.iceGrowth>.45) {
+    const [x,y,w,h]=panes[1] ?? panes[0];
+    const {sprite,box}=art.heart;
+    const extent=Math.min(29,w-7),size=Math.round(extent*box[3]/box[2]);
+    ctx.globalAlpha=clamp((state.iceGrowth-.45)*1.7,0,.92);
+    ctx.drawImage(sprite,...box,Math.round(x+(w-extent)/2),Math.round(y+(h-size)/2)-3,extent,size);
   }
-  if (state.season === 3) {
-    ctx.fillStyle='#d6e7f49c';
-    for (const [x,y] of [[.16,.36],[.29,.22],[.61,.45],[.68,.53],[.90,.69],[.46,.13],[.33,.64],[.87,.33],[.44,.83]]) ctx.fillRect(Math.round(left+w*x),Math.round(top+h*y),1,1);
-  }
+  ctx.restore();
 }
 
 function glow(ctx, x, y, rx, ry, angle, tint, strength) {
@@ -145,6 +177,9 @@ function windowGlow(ctx, state, window, strength) {
   glow(ctx,x+length*.32,y+48,length*.58+39,42,.44+light.elevation*.17,light.ray,amount*.68);
   glow(ctx,x+length*.68,y+86,length*.48+41,43,.36,light.ray,amount*.23);
   glow(ctx,x+length*.52,175,56+length*.24,22,.08,light.ray,amount*.47);
+  if (state.weather==='snow' && state.moonlight<1) {
+    glow(ctx,x+32,153,77,46,-.18,[199,226,244],(1-state.moonlight)*.095);
+  }
   ctx.restore();
 }
 
@@ -237,6 +272,34 @@ function surface(w,h) {
   return canvas;
 }
 
+function seasonTile(atlas,season) {
+  if (!atlas) return null;
+  const w=Math.floor(atlas.width/2),h=Math.floor(atlas.height/2);
+  const tile=surface(w,h);
+  const ctx=tile.getContext('2d');
+  ctx.drawImage(atlas,season%2*w,Math.floor(season/2)*h,w,h,0,0,w,h);
+  return tile;
+}
+
+function tintScenery(target,tile,state,blur) {
+  const ctx=target.getContext('2d');
+  const {width:w,height:h}=target;
+  ctx.clearRect(0,0,w,h);
+  if (!tile) return;
+  ctx.save();
+  ctx.filter=blur ? `blur(${blur}px)` : 'none';
+  ctx.drawImage(tile,0,0,w,h);
+  ctx.filter='none';
+  ctx.globalCompositeOperation='source-atop';
+  const [r,g,b,opacity]=weatherProfiles[state.weather].tint;
+  ctx.fillStyle=color([r,g,b],opacity);
+  ctx.fillRect(0,0,w,h);
+  const {light,moonlight}=state;
+  ctx.fillStyle=color(light.tint,clamp(light.veil*.72+moonlight*.24,0,.86));
+  ctx.fillRect(0,0,w,h);
+  ctx.restore();
+}
+
 function wallTexture(source, deskTop) {
   const pad=wallPadding;
   const stretch=surface(width+pad*2,deskTop+pad*2);
@@ -303,6 +366,28 @@ function hangDryingNet(ctx,sprite) {
   ctx.fillRect(x-1,y+3,1,1);
 }
 
+function hangNoticeBoard(ctx,authors) {
+  const board=art.board;
+  if (!board) return;
+  const [x,y,w,h]=noteBoardBounds;
+  ctx.drawImage(board.sprite,...board.box,x,y,w,h);
+  const slots=authors.length===3?[[5,12],[16,15],[26,11]]
+    :authors.length===2?[[8,12],[22,15]]:[[14,13]];
+  for (const [index,[dx,dy]] of slots.entries()) {
+    const px=x+dx,py=y+dy,author=authors[index];
+    ctx.fillStyle='#633a23';
+    ctx.fillRect(px+1,py+1,10,11);
+    ctx.fillStyle=author==='AI'?'#c7d2a1':'#f1d9a6';
+    ctx.fillRect(px,py,10,11);
+    ctx.fillStyle='#85543b';
+    ctx.fillRect(px+4,py,2,2);
+    if (!author) continue;
+    ctx.fillStyle=author==='AI'?'#77855d':'#a68155';
+    ctx.fillRect(px+2,py+4,6,1);
+    ctx.fillRect(px+2,py+7,4,1);
+  }
+}
+
 function shadeRoom(ctx,state,bounds,moonlight,x,y,w,h) {
   const {light}=state;
   ctx.fillStyle=color(light.tint,light.veil);
@@ -325,20 +410,56 @@ function shadeRoom(ctx,state,bounds,moonlight,x,y,w,h) {
 
 export function createRoomLayers(fallback) {
   const sky=surface(width,height);
+  const clouds=surface(width,height);
+  const landscape=surface(width,height);
+  const near=surface(width,height);
   const wall=surface(width+wallPadding*2,168+wallPadding*2);
   const desk=surface(width,height);
+  const tintedLand=surface(144,144),tintedBranches=surface(144,144);
   const skyCtx=sky.getContext('2d'), wallCtx=wall.getContext('2d'), deskCtx=desk.getContext('2d');
-  for (const ctx of [skyCtx,wallCtx,deskCtx]) ctx.imageSmoothingEnabled=false;
+  const cloudCtx=clouds.getContext('2d'),landCtx=landscape.getContext('2d'),nearCtx=near.getContext('2d');
+  for (const ctx of [skyCtx,landCtx,nearCtx,wallCtx,deskCtx]) ctx.imageSmoothingEnabled=false;
   const tiles = new Map();
-  let previousArt, previousLight, wallArt, deskTop;
+  let previousArt, previousLight, wallArt, deskTop, bounds, outside, sceneryBox;
   return {
-    sky,wall,desk,wallPadding,
-    update(state,lampStrength,gold=0,dried=0) {
+    sky,clouds,landscape,near,wall,desk,wallPadding,
+    get weatherAnimating() {
+      return outside && (outside.windy || outside.weather!=='clear' || outside.moonlight<.8);
+    },
+    get weatherBounds() { return sceneryBox; },
+    paintWeather(time) {
+      if (!outside) return;
+      const {weather,windy,moonlight}=outside;
+      const [x,y,w,h]=sceneryBox;
+      cloudCtx.clearRect(...sceneryBox);
+      nearCtx.clearRect(...sceneryBox);
+      cloudCtx.save();
+      cloudCtx.beginPath();
+      cloudCtx.rect(...sceneryBox);
+      cloudCtx.clip();
+      paintClouds(cloudCtx,outside,sceneryBox,time);
+      cloudCtx.restore();
+      nearCtx.save();
+      nearCtx.beginPath();
+      nearCtx.rect(...sceneryBox);
+      nearCtx.clip();
+      if (weather==='fog') paintMist(nearCtx,sceneryBox,time,moonlight);
+      const sway=windy?Math.sin(time*.006)*.07+Math.sin(time*.014)*.025:0;
+      nearCtx.save();
+      nearCtx.transform(1,sway,0,1,x,y);
+      nearCtx.drawImage(tintedBranches,0,-2,w,h*.84);
+      nearCtx.restore();
+      if (weather==='rain' || weather==='snow') paintPrecipitation(nearCtx,outside,sceneryBox,time,precipitationSeeds);
+      if (windy) paintGusts(nearCtx,outside,sceneryBox,time,precipitationSeeds);
+      nearCtx.restore();
+    },
+    update(state,lampStrength,gold=0,dried=0,noteAuthors=[]) {
       const {light,season,month}=state;
       const moonlight=state.moonlight*(1-lampStrength);
       const displayedGold=Math.min(12,gold);
       const netStage=dried>=12?3:dried>=5?2:dried>0?1:0;
-      const lightKey = [season,month,displayedGold,netStage,Math.round(state.moonlight*140),Math.round(lampStrength*140),...Object.values(light).flatMap(value=>Array.isArray(value)?value.map(Math.round):Math.round(value*140))].join(',');
+      const lightKey = [season,month,state.weather,state.windy,state.heart,Math.round(state.iceGrowth*40),displayedGold,netStage,noteAuthors.join('/'),
+        Math.round(state.moonlight*140),Math.round(lampStrength*140),...Object.values(light).flatMap(value=>Array.isArray(value)?value.map(Math.round):Math.round(value*140))].join(',');
       if (previousArt===art && previousLight===lightKey) return false;
       const source=art.room || fallback;
       if (previousArt!==art) {
@@ -350,20 +471,25 @@ export function createRoomLayers(fallback) {
       }
       previousArt=art;
       previousLight=lightKey;
-      const bounds = {
+      outside=state;
+      bounds = {
         left:Math.min(...art.panes.map(([x])=>x)), top:Math.min(...art.panes.map(([,y])=>y)),
         right:Math.max(...art.panes.map(([x,,w])=>x+w)), bottom:Math.max(...art.panes.map(([,y,,h])=>y+h)),
       };
-      if (art.views && !tiles.has(season)) {
-        const tile=surface(Math.floor(art.views.width/2),Math.floor(art.views.height/2));
-        const ctx=tile.getContext('2d');
-        // This distant layer is softened once per season, before the moving layers are composited.
-        ctx.filter='blur(1px)';
-        ctx.drawImage(art.views,(season%2)*tile.width,Math.floor(season/2)*tile.height,tile.width,tile.height,0,0,tile.width,tile.height);
-        tiles.set(season,tile);
+      sceneryBox=[bounds.left-9,bounds.top-9,bounds.right-bounds.left+18,bounds.bottom-bounds.top+18];
+      if (!tiles.has(season)) {
+        tiles.set(season,{
+          land:seasonTile(art.landscape||art.views,season),
+          branches:art.landscape?seasonTile(art.branches,season):null,
+        });
       }
+      const tile=tiles.get(season);
+      tintScenery(tintedLand,tile.land,state,.82);
+      tintScenery(tintedBranches,tile.branches,state,0);
       skyCtx.clearRect(0,0,width,height);
-      drawOutside(skyCtx,state,bounds,tiles.get(season));
+      paintSky(skyCtx,state,sceneryBox);
+      landCtx.clearRect(0,0,width,height);
+      landCtx.drawImage(tintedLand,...sceneryBox);
       wallCtx.clearRect(0,0,wall.width,wall.height);
       wallCtx.drawImage(wallArt,0,0);
       wallCtx.save();
@@ -373,8 +499,10 @@ export function createRoomLayers(fallback) {
       wallCtx.imageSmoothingEnabled=false;
       hangGoldCrop(wallCtx,displayedGold,art.gold);
       hangDryingNet(wallCtx,art.dryingNets?.[netStage]);
+      hangNoticeBoard(wallCtx,noteAuthors);
       shadeRoom(wallCtx,state,bounds,moonlight,-wallPadding,-wallPadding,wall.width,wall.height);
       for (const [x,y,w,h] of art.panes) wallCtx.clearRect(x,y,w,h);
+      paintWindowIce(wallCtx,art.panes,state);
       wallCtx.restore();
       const deskHeight=height-deskTop;
       deskCtx.clearRect(0,0,width,height);

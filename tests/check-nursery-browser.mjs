@@ -41,6 +41,26 @@ try {
   await page.waitForSelector('.canvas-frame[data-room-art="loaded"]');
   await page.locator('#window-summary').click();await page.locator('#window-period').selectOption('day');await page.locator('#window-summary').click();
   await shown('.nursery-water','100%');
+  const openingPixels=await page.evaluate(async garden=>{
+    const {createView,windowState}=await import('/pixel.js');
+    const canvas=document.createElement('canvas');
+    const view=createView(canvas);
+    const draw=CanvasRenderingContext2D.prototype.drawImage;
+    let foreground;
+    CanvasRenderingContext2D.prototype.drawImage=function(image,...args) {
+      if (this.canvas!==canvas && image instanceof HTMLCanvasElement && image.width===768 && image.height===412
+        && args.join(',')==='0,0,384,206') foreground=image;
+      return draw.call(this,image,...args);
+    };
+    try {
+      view.draw({...garden,pots:[],nursery:[],cuttings:[],fallenLeaves:[],lampLit:false},null,null,undefined,1,
+        {window:windowState(garden.day,{period:'day'})});
+    } finally { CanvasRenderingContext2D.prototype.drawImage=draw; }
+    const ctx=foreground.getContext('2d');
+    return [41,51,60].map(x=>Array.from(ctx.getImageData(x*2,144*2,1,1).data));
+  },await read());
+  assert(openingPixels.every(([r,g,b,a])=>a===255 && r>g && g>b && r<130),
+    'each opening shows the dark inner rim without any transparency to the window');
   const onTable=await read();
   await click(/捡起 .* 节藤入篮/);
   await shown('#capacity','1 / 3');
@@ -54,8 +74,8 @@ try {
     const stroke=CanvasRenderingContext2D.prototype.stroke;
     let colors,widths;
     CanvasRenderingContext2D.prototype.drawImage=function(image,...args) {
-      if (image instanceof HTMLCanvasElement && image.width===17 && image.height===14 && args.length===4) {
-        colors.push(Array.from(image.getContext('2d').getImageData(5,6,1,1).data).join(','));
+      if (image instanceof HTMLCanvasElement && image.width===27 && image.height===22 && args.length===4) {
+        colors.push(image.getContext('2d').getImageData(0,0,image.width,image.height).data.join(','));
       }
       return drawImage.apply(this,[image,...args]);
     };
@@ -106,7 +126,7 @@ try {
   await page.screenshot({path:path.join(scratch,'dry.png')});
   await click('给篮子补水');await shown('.nursery-water','100%');
   assert.deepEqual(errors,[]);
-  console.log(`Browser and MCP verified visible water changes, continued rooting with a capped vine, automatic expiry, and refilling the shared reservoir.\n${scratch}`);
+  console.log(`Browser and MCP verified shaded basket openings, visible water changes, continued rooting with a capped vine, automatic expiry, and refilling the shared reservoir.\n${scratch}`);
 } finally {
   if(client) await client.close();
   if(browser) await browser.close();

@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {Client} from '@modelcontextprotocol/client';
 import {StdioClientTransport} from '@modelcontextprotocol/client/stdio';
+import {enterDeveloperMode} from './helpers/developer-mode.mjs';
 
 const require=createRequire(import.meta.url);
 const {chromium}=require('../node_modules/playwright-core');
@@ -66,7 +67,7 @@ try {
   await page.screenshot({path:path.join(scratch,'catalog.png'),fullPage:true});
   await tab('留言').click();
   await page.locator('#note-input').fill('窗口边的便条');
-  await toggle.click();
+  await enterDeveloperMode(page);
   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
   assert(await visible('#workbench #garden-controls'));
   assert(await visible('#next-day'));
@@ -88,12 +89,13 @@ try {
   await page.waitForSelector('#window-summary');
   assert.equal(await toggle.getAttribute('aria-pressed'),'true');
   await toggle.click();
+  await page.waitForSelector('body[data-ui="play"]');
   await tab('水培').click();
   await page.getByLabel('要订购的花盆').selectOption('celadon');
   await page.getByRole('button',{name:'订盆',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#feedback').textContent.includes('订了青釉盆'));
   assert((await read()).deliveries.some(item=>item.kind==='celadon' && item.eta===initial.day+1));
-  await toggle.click();
+  await enterDeveloperMode(page);
   await page.getByRole('button',{name:/过一天/}).click();
   await page.waitForFunction(()=>document.querySelector('#day').textContent.includes('第 8 天'));
   const parcel=(await read()).deliveries.find(item=>item.kind==='celadon');
@@ -110,6 +112,7 @@ try {
   assert(direct.isError && direct.structuredContent.error.includes('每支存活的生根苗'),'MCP accepts the new kind and applies the shared seed ordering rule');
 
   await toggle.click();
+  await page.waitForSelector('body[data-ui="play"]');
   await page.setViewportSize({width:360,height:800});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert(await visible('#dev-toggle'));

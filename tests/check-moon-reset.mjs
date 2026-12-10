@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {enterDeveloperMode} from './helpers/developer-mode.mjs';
 
 const require=createRequire(import.meta.url);
 const {chromium}=require('../node_modules/playwright-core');
@@ -97,7 +98,7 @@ try {
   await page.locator('#scene').screenshot({path:path.join(scratch,'lamp-lit.png')});
   const before=await read();
 
-  await button('开发者模式').click();
+  await enterDeveloperMode(page);
   await button('清空存档').click();
   await shown('#reset-progress','第 1 次');
   await button('继续确认').click();

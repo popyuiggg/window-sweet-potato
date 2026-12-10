@@ -138,9 +138,10 @@ const server = http.createServer(async (request, response) => {
       const input = await requestData(request);
       const actor = request.headers['x-garden-actor'] === 'ai' ? 'AI' : '玩家';
       const now=Date.now();
-      const result=changeGarden(freshGarden(now),input,actor,now);
+      const current=freshGarden(now);
+      const result=changeGarden(current,input,actor,now);
       commit(result.garden);
-      if (input.action === 'set_clock') lastTick = performance.now();
+      if (input.action === 'set_clock' || current.clock?.running!==result.garden.clock.running) lastTick = performance.now();
       json(response, 200, { garden: readGarden(garden), message: result.message });
     } catch (error) {
       const message = error.code ? '存档写入失败。稍后再试。' : error.message;

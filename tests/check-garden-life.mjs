@@ -82,4 +82,23 @@ assert.throws(()=>act(boxes,'plant_harvest',{harvestId:boxes.harvest[0].id,potId
 
 const legacy=createGarden();legacy.sprouting=[{id:'previous-sprout',grams:120,ready:1}];
 assert(readGarden(legacy).harvest.some(crop=>crop.id==='previous-sprout' && crop.sprouted));
-console.log('Seven-day expiry and tip trim, real leaf aging and manual cleanup, box sprouting, taking and planting, batch spoilage, and migration passed.');
+const overdue=createGarden();
+overdue.day=9;
+overdue.harvest=[{id:'overdue',grams:120,storedDay:1,sproutDay:4,spoilDay:9},
+  {id:'new',grams:180,storedDay:6,sproutDay:9,spoilDay:14}];
+assert(readGarden(overdue).harvest.every(crop=>crop.spoiled && !crop.sprouted));
+assert.throws(()=>act(overdue,'plant_harvest',{harvestId:'new',potId:'pot-1'}),/好红薯/);
+assert.equal(act(overdue,'take_harvest',{harvestId:'new'}).garden.driedSweetPotatoes,0);
+
+const opened=act(createGarden(),'open_starter').garden;
+const started=act(opened,'plant_starter',{potId:'pot-1',running:true}).garden;
+assert(started.clock.running,'the first planting can start natural time');
+const paused=act(opened,'set_clock',{running:false}).garden;
+assert.equal(act(paused,'plant_starter',{potId:'pot-1',running:true}).garden.clock.running,false);
+const lost=structuredClone(started);
+lost.pots[0].plant.stress=65;
+const recovered=readGarden(act(lost,'recover').garden);
+assert.equal(recovered.starter,'parcel');
+assert(recovered.pots.some(pot=>!pot.plant && Number.isFinite(pot.deskX)),'recovery makes a usable desk pot available when space permits');
+assert.equal(recovered.pots[0].plant.stress,65);
+console.log('Seven-day expiry and tip trim, leaf aging, cleanup, clock preferences, recovery, box actions, spoilage and migration passed.');

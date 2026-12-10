@@ -5,6 +5,8 @@ const { arrangeDesk, addDeskPot, deskLimit, deskFits, deskMove, sizes, shelf, ba
 const { potSpecs:pots } = require('./pot-catalog.cjs');
 const basketCapacity = 3;
 const nurseryDays = 7;
+const nurseryEvaporationPerDay = 100 / 32;
+const nurseryUptakePerSeed = .08;
 const boxSproutDays = 3;
 const boxSpoilDays = 8;
 const largeDryingCropGrams = 168;
@@ -21,7 +23,7 @@ const limit = (value, min, max) => Math.max(min, Math.min(max, value));
 
 function createGarden() {
   return {
-    version: 1, revision: 0, resetGeneration:0, sequence: 1, day: 1, starter: 'parcel', clock: { running:false, elapsed:0, daySeconds }, lampLit:null,
+    version: 1, revision: 0, resetGeneration:0, sequence: 1, day: 1, starter: 'parcel', clock: { running:false, elapsed:0, daySeconds, startOnPlanting:true }, lampLit:null,
     rng: 895131, eventRng:eventSeed, pots: [{ id: 'pot-1', kind: 'clay', plant: null }],
     desk: [{potId:'pot-1',x:180}],
     cuttings: [], nursery: [], nurseryWater: 100, deliveries: [], harvest: [], driedSweetPotatoes: 0, driedStockUnit:'strips',
@@ -451,6 +453,7 @@ function normalizeSavedGarden(garden) {
   for (const cutting of garden.cuttings) cutting.cutDay ??= garden.day;
   garden.fallenLeaves ??= [];
   normalizeBox(garden);
+  spoilBox(garden);
   for (const {plant} of garden.pots) {
     if (!plant) continue;
     for (const part of plant.nodes) if (part.leaf) part.bornDay ??= estimatedBirth(part,plant,plant.leafStopDay ?? garden.day);
@@ -483,7 +486,7 @@ function consumeDuringDay(garden, fraction) {
     plant.water = Math.max(0,plant.water-use*fraction);
   }
   const live = garden.nursery.filter(seed=>seed.stress<65);
-  const use = 3 + live.reduce((total,seed)=>total+4+Math.min(7,Math.ceil(seed.nodes*.36)),0);
+  const use = nurseryEvaporationPerDay + live.length * nurseryUptakePerSeed;
   const wetted = Math.min(fraction,Math.max(0,(garden.nurseryWater-22)/use));
   for (const seed of live) if (seed.stress<38) {
     const roots = seed.roots + wetted * 100;
@@ -631,6 +634,8 @@ function apply(garden, input, actor, now) {
       requireThat(garden.starter === 'held' && !pot.plant, '准备一颗发芽番薯和一个空盆。');
       garden.starter = 'used';
       pot.plant = startPlant(garden);
+      if (garden.clock.startOnPlanting && input.running === true) garden.clock.running = true;
+      delete garden.clock.startOnPlanting;
       return `把开场的番薯种进了${pots[pot.kind].name}。`;
     }
     case 'water': {
@@ -791,7 +796,6 @@ function apply(garden, input, actor, now) {
     case 'take_harvest': {
       const crop = garden.harvest.find(item => item.id === input.harvestId);
       requireThat(crop, '这颗红薯已经用了。');
-      spoilBox(garden);
       garden.harvest = garden.harvest.filter(item => item !== crop);
       if (crop.spoiled) return '取走了一颗坏薯。';
       const strips=crop.grams>=largeDryingCropGrams?4:3;
@@ -812,11 +816,18 @@ function apply(garden, input, actor, now) {
       garden.fallenLeaves = garden.fallenLeaves.filter(leaf => !picked.includes(leaf));
       return `扫掉了桌上的 ${picked.length} 片枯叶。`;
     }
-    case 'recover':
+    case 'recover': {
       requireThat(canRecover(garden), '种植角还有苗或红薯可以继续种。');
-      if (garden.pots.every(pot => pot.plant)) garden.pots.push({ id: id(garden, 'pot'), kind: 'clay', plant: null });
+      const row=displayedPots(garden);
+      let empty=row.find(pot=>!pot.plant) ?? garden.pots.find(pot=>!pot.plant);
+      if (!empty) {
+        empty={id:id(garden,'pot'),kind:'clay',plant:null};
+        garden.pots.push(empty);
+      }
+      if (!row.some(pot=>pot.id===empty.id) && row.length+1<=deskLimit([...row,empty])) garden.desk=addDeskPot(row,empty);
       garden.starter = 'parcel';
       return '窗边收到一个新的新手包裹。';
+    }
     case 'next_day': {
       const message=passTime(garden,daySeconds-garden.clock.elapsed);
       return message+cuttingNotice(settleCuttings(garden,now));
@@ -824,6 +835,7 @@ function apply(garden, input, actor, now) {
     case 'set_clock':
       requireThat(typeof input.running === 'boolean','请选择开启或暂停自然时间。');
       garden.clock.running = input.running;
+      delete garden.clock.startOnPlanting;
       return input.running ? '自然时间已开启。现实 24 小时经过一个游戏日。' : '自然时间已暂停。';
     case 'set_lamp':
       requireThat(typeof input.lit==='boolean','请选择开灯或关灯。');

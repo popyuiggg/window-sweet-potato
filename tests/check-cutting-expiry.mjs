@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {chromium}=require('../node_modules/playwright-core');
 const {createGarden,changeGarden,readGarden,advanceCuttings,advanceClock}=require('../game/garden.cjs');
-const {cuttingLayout,sizes,shelf}=require('../game/scene-layout.cjs');
+const {cuttingLayout,shelf}=require('../game/scene-layout.cjs');
 const duration=3*60*60*1000;
 const start=Date.now();
 let garden=createGarden();
@@ -136,18 +136,28 @@ try {
   assert.notDeepEqual(focused.leaf,faded.leaf,'inactive foliage is translucent');
   await page.getByRole('button',{name:'小铲子',exact:true}).click();
   await page.getByRole('button',{name:'预览铲子',exact:true}).click();
-  const [width,height]=sizes.harvest;
-  const mirrored=await page.locator('#scene').evaluate((canvas,positions)=>{
-    const [left,right,top,bottom]=positions;
+  const inFront=await page.evaluate(async ({garden,shelf})=>{
+    const {createView,windowState}=await import('/pixel.js');
+    const canvas=document.createElement('canvas');
+    const view=createView(canvas);
     const ctx=canvas.getContext('2d');
-    const color=(x,y)=>Array.from(ctx.getImageData(x*2,y*2,1,1).data).join(',');
-    const gold=color(left,bottom+4);
-    const mask=(x,y,step)=>Array.from({length:5},(_,dy)=>Array.from({length:4},(_,dx)=>color(x+dx*step,y+dy)===gold));
-    return [mask(left,top,1),mask(right+1,top,-1),mask(left,bottom,1),mask(right+1,bottom,-1)];
-  },[Math.floor(225-width/2-3),Math.ceil(225+width/2+2),shelf-height-2,shelf-3]);
-  assert.deepEqual(mirrored[0],mirrored[1]);
-  assert.deepEqual(mirrored[2],mirrored[3]);
-  assert(mirrored[0][0].every(Boolean) && mirrored[2][4].every(Boolean));
+    const pot=garden.pots.find(item=>item.id==='second-pot');
+    const leaf={id:'on-bracket',x:pot.deskX-12,y:shelf+1,angle:0,size:1.65,nodeId:1};
+    const options={section:true,window:windowState(garden.day,{period:'day'})};
+    function render(fallenLeaves,selection) {
+      view.draw({...garden,fallenLeaves},selection,null,undefined,1,options);
+      return new Uint32Array(ctx.getImageData(pot.deskX*2-12,(shelf+1)*2,24,6).data.buffer);
+    }
+    const clear=render([],pot);
+    const withLitter=render([leaf],pot);
+    const withoutFocus=render([leaf],null);
+    function colorDistance(a,b) {
+      return Math.max(...[0,8,16].map(shift=>Math.abs((a>>>shift&255)-(b>>>shift&255))));
+    }
+    return clear.filter((pixel,index)=>colorDistance(pixel,withLitter[index])<12
+      && colorDistance(pixel,withoutFocus[index])>40).length;
+  },{garden:before,shelf});
+  assert(inFront>23,`the new bracket draws over leaves lying along the bottom of the pot (${inFront} pixels checked)`);
   await page.locator('#scene').screenshot({path:path.join(scratch,'focus.png')});
 
   await page.waitForFunction(()=>document.querySelectorAll('.cutting-expiry').length===1
@@ -171,7 +181,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#feedback')?.textContent.includes('扫掉了桌上的'));
   assert.equal((await read()).fallenLeaves.length,advanced.fallenLeaves.length-1);
   assert.deepEqual(errors,[]);
-  console.log(`Verified mirrored corners, whole-pot and foliage opacity, exact three-hour cutoff, paused and offline expiry, legacy migration and leaf placement.\n${scratch}`);
+  console.log(`Verified foreground focus above litter, whole-pot and foliage opacity, exact three-hour cutoff, paused and offline expiry, legacy migration and leaf placement.\n${scratch}`);
 } finally {
   if(browser) await browser.close();
   server.kill();

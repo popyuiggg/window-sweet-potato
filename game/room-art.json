@@ -1,6 +1,8 @@
 {
   "pixel-room": { "file": "pixel-room.png", "width": 384, "height": 206 },
   "seasons": { "file": "seasons-atlas.png", "width": 288, "height": 288 },
+  "window-landscape": { "file": "window-landscape-atlas.png", "width": 288, "height": 288 },
+  "window-branches": { "file": "window-branches-atlas.png", "width": 288, "height": 288 },
   "parcel": { "file": "parcel-states.png", "width": 440 },
   "foam": { "file": "foam-box-states.png", "width": 440 },
   "clay-v2": { "file": "terracotta-pot-v2.png", "width": 192 },
@@ -14,5 +16,12 @@
   "wall-art-late": { "file": "wall-paintings-jul-dec.png", "width": 456 },
   "gold-trophy": { "file": "gold-sweet-potato.png", "width": 240 },
   "gardening-tools": { "file": "gardening-tool-icons.png", "width": 384 },
-  "drying-net": { "file": "drying-net-states-v3.png", "width": 640 }
+  "drying-net": { "file": "drying-net-states-v3.png", "width": 640 },
+  "foliage": { "file": "sweet-potato-leaves.png", "width": 672 },
+  "starter-sprout": { "file": "starter-sweet-potato.png", "width": 288 },
+  "pot-focus-bracket": { "file": "pot-focus-bracket.png", "width": 240 },
+  "pot-focus-arrow": { "file": "pot-focus-arrow.png", "width": 144 },
+  "notice-board": { "file": "notice-board.png", "width": 144 },
+  "window-frost": { "file": "window-frost.png", "width": 112 },
+  "frost-heart": { "file": "frost-heart.png", "width": 88 }
 }

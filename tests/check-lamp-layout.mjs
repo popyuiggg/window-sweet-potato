@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 import {setTimeout as wait} from 'node:timers/promises';
 import {Client} from '@modelcontextprotocol/client';
 import {StdioClientTransport} from '@modelcontextprotocol/client/stdio';
+import {enterDeveloperMode} from './helpers/developer-mode.mjs';
 
 const require=createRequire(import.meta.url);
 const {chromium}=require('../node_modules/playwright-core');
@@ -95,7 +96,7 @@ try {
   await shown('#view-heading','素面陶盆');
   await shown('#scene-subtitle','土湿润');
 
-  await toggle.click();
+  await enterDeveloperMode(page);
   await page.locator('#window-summary').click();
   await page.locator('#window-period').selectOption('day');
   await page.locator('#window-summary').click();
@@ -147,10 +148,12 @@ try {
 
   await page.getByRole('button',{name:'剪刀',exact:true}).click();
   await toggle.click();
+  await page.waitForSelector('body[data-ui="play"]');
+  await scene.scrollIntoViewIfNeeded();
   const toolsBefore=await page.locator('#tab-tools').getAttribute('aria-selected');
   await click(51,162);
   await shown('#feedback','给水培篮添了普通水');
-  assert.equal((await read()).nurseryWater,100);
+  assert((await read()).nurseryWater>99.99);
   assert.equal(await page.locator('#tab-tools').getAttribute('aria-selected'),toolsBefore);
   await page.screenshot({path:path.join(scratch,'player.png')});
 

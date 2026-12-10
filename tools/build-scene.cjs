@@ -7,6 +7,7 @@ esbuild.build({
   outfile: path.join(app, 'pixel.js'),
   bundle: true,
   platform: 'browser',
+  loader: { '.png': 'dataurl' },
   format: 'esm',
   target: 'chrome120',
   minify: true,

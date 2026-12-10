@@ -70,7 +70,8 @@ await serveStdio(() => {
       harvestId: z.string().optional(), leafId: z.string().optional(), kind: z.enum(Object.keys(potSpecs)).optional(), text: z.string().max(500).optional(),
     },
   }, async args => {
-    const result = await request('api/action', args);
+    const payload = args.action === 'plant_starter' ? { running: true, ...args } : args;
+    const result = await request('api/action', payload);
     return reply(result.error ? result : { message: result.message, garden: summary(result.garden) }, Boolean(result.error));
   });
   return server;

@@ -10,7 +10,11 @@ const leafSizes = (item, inWater, day) => detachedLayout(item,inWater?318:48,143
 
 let garden = act(act(createGarden(),'open_starter'),'plant_starter',{potId:'pot-1'});
 const empty = act(garden,'next_day');
-assert.equal(empty.nurseryWater,97,'an empty basket slowly loses water');
+assert.equal(empty.nurseryWater,96.875,'an empty basket evaporates in small daily increments');
+let month=createGarden();
+for (let day=0;day<31;day++) month=act(month,'next_day');
+assert.equal(month.nurseryWater,3.125,'the basket still has water after 31 days');
+assert.equal(act(month,'next_day').nurseryWater,0);
 for (let i=0;i<5;i++) garden=act(garden,'next_day');
 const pot=readGarden(garden).pots[0];
 const selection=pot.cuts.find(cut=>cut.count===2);
@@ -55,7 +59,8 @@ assert.equal(garden.nurseryWater,beforeInsert,'adding a cutting does not replace
 assert.deepEqual(leafSizes(seed,true,garden.day),original,'changing posture in the basket does not shrink the leaves');
 
 garden=act(garden,'next_day');
-assert(garden.nurseryWater<beforeInsert-3,'the basket with a cutting loses more than evaporation');
+assert(beforeInsert-garden.nurseryWater>3.125 && beforeInsert-garden.nurseryWater<3.5,
+  'a cutting adds only a small amount of water use');
 assert(nurseryWaterline(garden.nurseryWater)>nurseryWaterline(beforeInsert),'waterline drops as the reservoir falls');
 seed=garden.nursery[0];
 assert.equal(seed.roots,100);
@@ -107,4 +112,4 @@ assert.equal(upgraded.nursery[0].stress,0);
 assert.equal(upgraded.nursery[0].nodes,3);
 assert.equal(upgraded.nursery[0].orderId,'legacy-parcel');
 assert.equal(legacy.nursery[0].water,0,'reading an old save is non-destructive');
-console.log('Verified exact leaf sizes through cutting and insertion, root development under the node cap, shared water and visible waterline, drought death, cleanup, transplant and legacy saves.');
+console.log('Verified exact leaf sizes through cutting and insertion, root development under the node cap, month-long water use and visible waterline, drought death, cleanup, transplant and legacy saves.');

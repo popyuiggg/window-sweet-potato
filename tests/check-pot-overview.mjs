@@ -70,9 +70,30 @@ try {
   const emptyNet=await net();
   assert.notDeepEqual(overview,faded);
   await scene.screenshot({path:path.join(scratch,'squat-pots.png')});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.evaluate(()=>{
+    const prototype=CanvasRenderingContext2D.prototype;
+    const draw=prototype.drawImage;
+    globalThis.focusDraws=[];
+    prototype.drawImage=function(image,...args) {
+      if (this.canvas.id==='scene' && image instanceof HTMLImageElement && args.length===8 && image.src.includes('/pot-focus-')) {
+        globalThis.focusDraws.push({sprite:image.src.split('/').at(-1),x:args[4],y:args[5]});
+      }
+      return draw.call(this,image,...args);
+    };
+    globalThis.restoreFocusDraws=()=>{ prototype.drawImage=draw; };
+  });
   await click(175,161);
   assert.equal(await select.inputValue(),'painted-pot');
   assert.deepEqual(await sample(175),overview);
+  await page.waitForFunction(()=>new Set(globalThis.focusDraws.filter(draw=>draw.sprite==='pot-focus-arrow.png').map(draw=>draw.y)).size>=2);
+  const focusDraws=await page.evaluate(()=>globalThis.focusDraws);
+  const brackets=focusDraws.filter(draw=>draw.sprite==='pot-focus-bracket.png');
+  assert(brackets.length>0 && brackets.every(draw=>draw.y===brackets[0].y));
+  assert.equal(new Set(focusDraws.filter(draw=>draw.sprite==='pot-focus-arrow.png').map(draw=>draw.x)).size,1);
+  await page.evaluate(()=>globalThis.restoreFocusDraws());
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await scene.screenshot({path:path.join(scratch,'pot-selection.png')});
   await click(229,160);
   await button('看盆内').click();
   assert(await button('看外观').isVisible());
@@ -115,7 +136,7 @@ try {
   await page.reload();
   await stock(15);
   assert.deepEqual(errors,[]);
-  console.log(`Verified clear focus, full opacity, reselect, updated section, dry-stock conversion and save/MCP persistence.\n${scratch}`);
+  console.log(`Verified the stationary generated bracket, floating generated arrow, clear focus, full opacity, updated section, dry-stock conversion and save/MCP persistence.\n${scratch}`);
 } finally {
   if (client) await client.close();
   if (browser) await browser.close();

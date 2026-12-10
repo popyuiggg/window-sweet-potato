@@ -73,12 +73,36 @@ try {
   const day = async () => { const previous = (await read()).day; await click(/过一天/); await waitText('#day', `第 ${previous + 1} 天`); };
   await page.goto(url);
   await page.waitForSelector('.canvas-frame[data-room-art="loaded"]');
+  await page.locator('#window-summary').click();
+  await page.locator('#window-period').selectOption('day');
+  await page.locator('#window-summary').click();
+  await page.evaluate(() => {
+    const prototype = CanvasRenderingContext2D.prototype;
+    const drawImage = prototype.drawImage;
+    window.starterDraw = { tuberWidths: [], leafWidths: [] };
+    prototype.drawImage = function(image, ...args) {
+      if (image instanceof HTMLImageElement && image.src.endsWith('/room-art/starter-sprout.png') && args.length === 8) {
+        window.starterDraw.tuberWidths.push(args[6]);
+      }
+      if (image instanceof HTMLCanvasElement && image.width === 27 && image.height === 22 && args.length === 4) {
+        window.starterDraw.leafWidths.push(args[2]);
+      }
+      return drawImage.call(this, image, ...args);
+    };
+    window.restoreStarterDraw = () => { prototype.drawImage = drawImage; };
+  });
   await click('打开包裹');
   await waitText('#feedback', '获得了一颗发芽');
   await sleep(800);
+  const reveal = await page.evaluate(() => window.starterDraw);
+  assert(reveal.tuberWidths.length > 0 && reveal.tuberWidths.every(width => width === 24), 'the unpacked starter uses the small generated tuber');
+  assert.deepEqual([...new Set(reveal.leafWidths)].sort(), [17 * .35, 17 * .47]);
+  await page.locator('#scene').screenshot({ path: path.join(scratch, 'opening-scene.png') });
   await page.screenshot({ path: path.join(scratch, 'opening.png') });
   await click('种进这个盆');
   await waitText('#feedback', '种进了');
+  await page.waitForFunction(() => window.starterDraw.tuberWidths.some(width => width < 24));
+  await page.evaluate(() => window.restoreStarterDraw());
   await day(); await day(); await day(); await day();
   const beforeWater = (await read()).pots[0].plant.water;
   await clickSelectedPot();

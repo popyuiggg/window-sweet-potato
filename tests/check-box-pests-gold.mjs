@@ -110,6 +110,78 @@ try {
   await page.goto(origin);
   await page.waitForSelector('.canvas-frame[data-room-art="loaded"]');
   const scene=page.locator('#scene');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const leafArt=await page.evaluate(async garden=>{
+    const {createView,windowState}=await import('/pixel.js');
+    const preview=document.createElement('canvas');
+    preview.id='pest-preview';
+    preview.style='position:absolute;top:0;left:0;width:960px;z-index:5;pointer-events:none';
+    document.body.append(preview);
+    const view=createView(preview);
+    preview.getBoundingClientRect=()=>({left:0,top:0,width:384,height:206});
+    garden.day=22;
+    garden.pots.forEach((pot,index)=>{
+      const plant=pot.plant=structuredClone(garden.pots[1].plant);
+      const id=index===2?2:5;
+      const leaf={...plant.nodes[1],id,leaf:1,bornDay:4,pestDamage:index?3:undefined,yellowSince:index?undefined:17};
+      plant.nodes=[plant.nodes[0],leaf];
+      plant.tips=[{...plant.tips[0],node:id}];
+      plant.pestSince=index?18:undefined;
+      plant.stress=0;
+    });
+    garden.fallenLeaves=[5,2].map((nodeId,index)=>({
+      id:`yellow-${index}`,nodeId,pestDamage:3,x:153+index*65,y:190,angle:.05,size:1.75,
+    }));
+    const original=CanvasRenderingContext2D.prototype.drawImage;
+    const sprites=[];
+    CanvasRenderingContext2D.prototype.drawImage=function(image,...args) {
+      if (image instanceof HTMLCanvasElement && image.width===27 && image.height===22 && args.length===4) {
+        sprites.push(Array.from(image.getContext('2d').getImageData(0,0,27,22).data));
+      }
+      return original.call(this,image,...args);
+    };
+    try { view.draw(garden,null,null,undefined,1,{window:windowState(garden.day,{period:'day'})}); }
+    finally { CanvasRenderingContext2D.prototype.drawImage=original; }
+    globalThis.previewPestHits=()=>{
+      const hits=[];
+      for (let y=105;y<=173;y++) for (let x=140;x<=207;x++) {
+        if (view.pestAt({clientX:x,clientY:y})==='test-pests') hits.push([x,y]);
+      }
+      return hits;
+    };
+    function stats(sprite) {
+      let opaque=0,brightYellow=0;
+      for (let pixel=0;pixel<sprite.length;pixel+=4) {
+        const [r,g,b,a]=sprite.slice(pixel,pixel+4);
+        if (a<165) continue;
+        opaque++;
+        if (r>222 && g>176 && b<92 && r>g+14) brightYellow++;
+      }
+      return {opaque,brightYellow};
+    }
+    return {stats:sprites.map(stats),fallMatches:sprites[1].join()===sprites[3].join() && sprites[2].join()===sprites[4].join()};
+  },await read());
+  const [naturallyYellow,banana,scarred]=leafArt.stats;
+  assert(leafArt.fallMatches,'falling preserves the yellow palette and damage marks');
+  assert(banana.brightYellow>banana.opaque*.4 && banana.brightYellow>naturallyYellow.brightYellow);
+  assert.equal(banana.opaque-scarred.opaque,3,'some severely damaged leaves have a transparent hole');
+  const preview=page.locator('#pest-preview');
+  await preview.screenshot({path:path.join(scratch,'banana-leaves.png')});
+  const bugHits=()=>page.evaluate(()=>globalThis.previewPestHits());
+  const initialHits=await bugHits();
+  assert(initialHits.length>0);
+  await page.clock.runFor(1800);
+  const movedHits=await bugHits();
+  assert.notDeepEqual(movedHits,initialHits,'the hit area follows the crawling bug');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.clock.runFor(500);
+  const stoppedHits=await bugHits();
+  await page.clock.runFor(1800);
+  assert.deepEqual(await bugHits(),stoppedHits,'reduced motion stops crawling');
+  await preview.evaluate(canvas=>canvas.remove());
+  await page.evaluate(()=>delete globalThis.previewPestHits);
+  await page.reload();
+  await page.waitForSelector('.canvas-frame[data-room-art="loaded"]');
   await scene.scrollIntoViewIfNeeded();
   const openBounds=await scene.boundingBox();
   await scene.click({position:{x:338*openBounds.width/384,y:173*openBounds.height/206}});
@@ -147,7 +219,7 @@ try {
     const none=wall(0), twelve=wall(12), thirteen=wall(13);
     const bugAt=(x,y)=>{
       const event={clientX:x,clientY:y};
-      return view.pestAt(event,garden,garden.day)==='test-pests' && !view.target(event,garden,false);
+      return view.pestAt(event)==='test-pests' && !view.target(event,garden,false);
     };
     for (let y=98;y<183;y++) for (let x=144;x<204;x++) {
       if (bugAt(x,y) && bugAt(x-2,y) && bugAt(x+2,y) && bugAt(x,y-2) && bugAt(x,y+2))
@@ -180,7 +252,7 @@ try {
   assert((await read()).pots.filter(pot=>pot.id.startsWith('test-pests')).every(pot=>pot.plant.pestSince===undefined));
   assert.equal((await read()).goldSweetPotatoes,4);
   assert.deepEqual(errors,[]);
-  console.log(`Verified storage, pest damage and matching fall colors, delayed treatment from the UI and MCP, gold awards and the wall limit.\n${scratch}`);
+  console.log(`Verified storage, crawling and moving hit areas, banana-yellow leaves and holes after falling, delayed treatment from the UI and MCP, gold awards and the wall limit.\n${scratch}`);
 } finally {
   if(client) await client.close();
   if(browser) await browser.close();

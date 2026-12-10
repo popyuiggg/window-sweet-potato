@@ -1,25 +1,32 @@
-import { createView, drawSeedGhost, drawPotGhost, loadArt, paintBrand, paintTool, paintPotIcon, stackLayout, windowState, seasonNames } from './pixel.js';
+import { createView, drawTransferGhost, drawPotGhost, loadArt, paintBrand, paintTool, paintPotIcon, stackLayout, windowState, noteBoardBounds,
+  weatherDay, weatherCity, saveWeatherCity, loadDailyWeather } from './pixel.js';
 
 const query = selector => document.querySelector(selector);
 const canvas = query('#scene');
 const lampSwitch = query('#lamp-switch');
+const noticeBoard = query('#notice-board');
+const notesPanel = query('#notes');
 const view = createView(canvas);
 const dropTargets = query('#drop-targets');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const toolNames = { water: '普通水', fertilize: '肥料水', cut: '剪刀', loosen: '筷子', shovel: '小铲子', spray_pesticide: '杀虫剂' };
 let garden, selection, tool, cut, hover, effect, busy, frame, armed;
-let selectedCutting, drag, avoidClickUntil = 0;
+let selectedCutting, lastTransferClick, drag, avoidClickUntil = 0;
 let wiltedCuttings=new Set();
 let pendingMove, moveFrame, syncing;
 let soilView = false;
 let boxOpen = false;
 let parcelFocus;
 const windowPreview = {};
+let selectedWeatherCity=weatherCity();
+let dailyWeather;
 const leafHistoryKey = 'window-sweet-potato-leaf-days';
 const modeKey='window-sweet-potato-developer';
 const playTabs=[...document.querySelectorAll('[data-play-tab]')];
 let developer=false;
 let playPanel='tools';
+const notePageSize=15;
+let visibleNotes=notePageSize;
 try { developer=localStorage.getItem(modeKey)==='true'; }
 catch { /* The mode can still be changed for this page. */ }
 
@@ -78,7 +85,8 @@ function syncInterface() {
     if (developer) panel.removeAttribute('role');
     else panel.setAttribute('role','tabpanel');
   }
-  if (!developer && playPanel==='notes') query('#notes').open=true;
+  if (!developer && playPanel==='notes') notesPanel.open=true;
+  syncNoticeBoard();
 }
 
 function showPlayPanel(name) {
@@ -115,9 +123,12 @@ function potLabel(pot) { return `${pot.name} ${garden.pots.indexOf(pot)+1}`; }
 function potAction(action, options = {}) { return play(action, { potId: selection, ...options }); }
 function option(name) { return armed?.tool === name && armed.potId === selection; }
 function leafDay(state = garden) { return state.day+(state.clock?.elapsed ?? 0)/(state.clock?.daySeconds || 86400); }
-function currentWindow() { return windowState(garden?.day,developer?windowPreview:undefined); }
+function currentWindow(preview=developer?windowPreview:undefined,clock=new Date()) {
+  const snapshot=dailyWeather?.day===weatherDay(clock)?dailyWeather:undefined;
+  return windowState(garden?.day,preview,clock,snapshot?.weather,snapshot?.windy);
+}
 function lampIsOn() { return garden?.lampLit===true; }
-function viewOptions() { return { section: soilView, boxOpen, parcelFocus, selectedCutting, wiltedCuttings, digPreview: option('shovel'), window: currentWindow() }; }
+function viewOptions() { return { section: soilView, boxOpen, parcelFocus, selectedCutting, wiltedCuttings, dropTarget: drag?.target, window: currentWindow() }; }
 function selectedCut() { return tool === 'cut' ? option('cut') ? cut : hover : null; }
 
 function readout(text, error = false) {
@@ -142,9 +153,10 @@ function clearPotFocus() {
 function install(snapshot) {
   if (garden && (snapshot.resetGeneration ?? 0)!==(garden.resetGeneration ?? 0)) {
     if (drag) endDrag({pointerId:drag.pointer});
-    selection=tool=cut=hover=armed=effect=parcelFocus=selectedCutting=undefined;
+    selection=tool=cut=hover=armed=effect=parcelFocus=selectedCutting=lastTransferClick=undefined;
     boxOpen=soilView=false;
     leafHistory={};
+    visibleNotes=notePageSize;
     cancelAnimationFrame(frame);
   }
   applyLeafDays(snapshot, garden);
@@ -210,24 +222,26 @@ function shovelAt() {
   render();
 }
 
-async function play(action, params = {}) {
+async function play(action, params = {}, { animate = true } = {}) {
   if (busy || !garden) return false;
   busy = true;
   const previous = garden;
+  const input={...params,action,revision:garden.revision};
+  if (action==='plant_starter' && !developer) input.running=true;
   try {
     const response = await fetch('/api/action', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...params, action, revision: garden.revision }),
+      body: JSON.stringify(input),
     });
     const result = await response.json();
     if (result.garden) {
-      if (response.ok && ['transplant', 'plant_harvest', 'place_pot'].includes(action)) selection = params.potId;
+      if (response.ok && ['plant_starter', 'transplant', 'plant_harvest', 'place_pot'].includes(action)) selection = params.potId;
       if (response.ok && (action==='open_parcel' || action==='open_starter')) boxOpen=false;
       install(result.garden);
     }
     if (!response.ok) { readout(result.error, true); return false; }
     readout(result.message);
-    animation(action, previous, params);
+    if (animate) animation(action, previous, params);
     return true;
   } catch {
     readout('本地种植角暂时连不上，请检查试玩是否还在运行。', true);
@@ -242,13 +256,20 @@ function renderSceneActions(pot) {
     row.append(button('打开包裹', () => play('open_starter'), 'primary'), el('span', '窗边收到一个包裹。', 'instruction'));
     return;
   }
-  if (garden.starter === 'held' && pot && !pot.plant) {
-    row.append(button('种进这个盆', () => potAction('plant_starter'), 'primary'), el('span', '包裹里是一颗发芽的番薯。', 'instruction'));
-    return;
+  if (garden.starter === 'held') {
+    const target=pot && !pot.plant?pot:defaultPlantingPot();
+    if (target) {
+      row.append(button(target.id===pot?.id?'种进这个盆':'种进空盆', ()=>play('plant_starter',{potId:target.id}), 'primary'),
+        el('span','把发芽番薯拖到空盆，或双击种下。','instruction'));
+      return;
+    } else {
+      row.append(el('span','桌上没有空盆。清出一盆，或从未摆放区摆一只上桌。','instruction'));
+      if (!pot) return;
+    }
   }
   if (garden.canRecover) row.append(button('再领一颗发芽番薯', () => play('recover'), 'primary'));
   if (!pot) {
-    row.append(el('span',garden.starter==='held'?'选一个空盆，种下包裹里的发芽番薯。':'点花盆查看或照料。','instruction'));
+    row.append(el('span',garden.starter==='held'?'把发芽番薯拖到空盆，或双击种下。':'点花盆查看或照料。','instruction'));
     return;
   }
   if (!pot.plant) {
@@ -280,8 +301,8 @@ function renderSceneActions(pot) {
     return;
   }
   if (tool!=='spray_pesticide' && (tool || !isDisplayed(pot))) row.append(button({ water: '浇普通水', fertilize: '浇肥料水', loosen: '松开表土' }[tool||'water'], () => potAction(tool||'water'), 'primary'));
+  if (!developer) return;
   const detail = el('div', undefined, 'grow-details');
-  detail.dataset.devOnly='';
   const plant = pot.plant;
   const air = plant.compaction > 57 ? '表土板结' : '表土透气';
   detail.append(el('span',soilWaterText(plant.water),'soil-water'), el('span', `养分 ${plant.nutrients}%`), el('span', air));
@@ -369,7 +390,9 @@ function renderNursery() {
     }
     slots.append(slot);
   }
-  area.replaceChildren(reservoir,slots);
+  area.replaceChildren(reservoir);
+  if (garden.cuttings.length) area.append(el('p',`桌上的剪藤已预留 ${garden.cuttings.length} 个苗位。`,'slot-age'));
+  area.append(slots);
   const actions = el('div', undefined, 'inline-actions cutting-tray');
   for (const item of garden.cuttings) {
     const pickup=button(`捡起 ${item.nodes} 节藤入篮`,()=>play('put_in_basket',{cuttingId:item.id}),'small');
@@ -451,6 +474,7 @@ function renderClock() {
   const elapsed = Math.floor(garden.clock?.elapsed ?? 0);
   clock.setAttribute('aria-pressed',String(running));
   clock.textContent = running ? '暂停自然时间' : '开启自然时间';
+  query('#paused-status').hidden=running || garden.starter!=='used';
   const phase = query('#clock-phase');
   phase.hidden = !running && !elapsed;
   phase.textContent = `${formatClockDuration(elapsed)} / ${formatClockDuration(garden.clock?.daySeconds ?? 86400)}`;
@@ -565,14 +589,35 @@ function renderHarvest() {
 
 function renderNotes() {
   query('#note-count').textContent = String(garden.notes.length);
+  noticeBoard.title=garden.notes.length?`打开墙上留言板（${garden.notes.length} 张便条）`:'打开墙上留言板';
   const notes = query('#note-list');
+  const scroll=notes.scrollTop;
   notes.replaceChildren();
-  for (const note of garden.notes.slice(-15).reverse()) {
-    const item = el('article');
-    item.append(el('span', `${note.actor} · 第 ${note.day} 天${note.potId ? ` · ${potName(note.potId)}` : ''}`), el('p', note.text));
+  if (!garden.notes.length) notes.append(el('p','还没有便条。','notes-empty'));
+  for (const note of garden.notes.slice(-visibleNotes).reverse()) {
+    const item = el('article',undefined,`note-card${note.actor==='AI'?' note-ai':''}`);
+    const header=el('header');
+    const pot=note.potId && potName(note.potId);
+    header.append(el('strong',note.actor),el('span',`第 ${note.day} 天${pot?` · ${pot}`:''}`));
+    item.append(header,el('p',note.text));
     notes.append(item);
   }
+  if (garden.notes.length>visibleNotes) {
+    notes.append(button('查看更早的便条',()=>{
+      const next=visibleNotes;
+      visibleNotes+=notePageSize;
+      renderNotes();
+      const firstOlder=notes.children[next];
+      firstOlder.tabIndex=-1;
+      firstOlder.focus();
+    },'small notes-more'));
+  }
+  notes.scrollTop=scroll;
   query('#activity').replaceChildren(...garden.log.slice(-12).reverse().map(item => el('li', `第 ${item.day} 天 · ${item.actor} · ${item.message}`)));
+}
+
+function syncNoticeBoard() {
+  noticeBoard.setAttribute('aria-expanded',String(notesPanel.open && (developer || playPanel==='notes')));
 }
 
 function syncLampSwitch() {
@@ -628,11 +673,51 @@ function renderDesk(pot) {
 }
 
 function renderWindowLabel() {
-  const normal=windowState(garden?.day);
-  const selected=windowState(garden?.day,windowPreview);
-  const preview=Number.isInteger(windowPreview.season)||Boolean(windowPreview.period);
-  query('#window-summary').textContent = `窗景 · ${selected.label}`;
-  query('#window-calendar').textContent = preview ? '窗景预览 · 不推进种植日' : `第 ${normal.year} 年 · ${seasonNames[normal.season]}季第 ${normal.seasonalDay} 日 · ${normal.clockLabel}`;
+  const normal=currentWindow({});
+  const selected=currentWindow();
+  const preview=developer && (Number.isInteger(windowPreview.season)||Boolean(windowPreview.period || windowPreview.weather));
+  query('#window-summary').textContent = `窗景 · ${selected.label} · ${selected.weatherLabel}`;
+  query('#weather-label').textContent = normal.weatherLabel;
+  query('#window-calendar').textContent = preview ? '窗景预览 · 不推进种植日' : `${normal.dateLabel} · ${normal.clockLabel}`;
+}
+
+function renderWeatherSetting() {
+  query('#daily-weather-off').hidden=!selectedWeatherCity;
+  const detail=query('#daily-weather-status');
+  if (!selectedWeatherCity) detail.textContent='使用离线天气。保存城市后每天查询一次。';
+  else if (dailyWeather?.loading) detail.textContent=`正在查询 ${selectedWeatherCity} 的天气…`;
+  else if (dailyWeather?.weather) detail.textContent=`${dailyWeather.place} · ${dailyWeather.text} · ${dailyWeather.day}`;
+  else detail.textContent=`${selectedWeatherCity} 今日暂未同步，使用离线天气。`;
+}
+
+function refreshCityWeather() {
+  const day=weatherDay();
+  if (!selectedWeatherCity || dailyWeather?.day===day) return;
+  const city=selectedWeatherCity;
+  const pending={day,loading:true};
+  dailyWeather=pending;
+  renderWeatherSetting();
+  void loadDailyWeather(city,day).then(snapshot=>{
+    if (dailyWeather!==pending) return;
+    dailyWeather=snapshot;
+    renderWeatherSetting();
+    if (garden && !effect) { renderWindowLabel();draw(); }
+  });
+}
+
+function applyWeatherCity(city) {
+  query('#weather-city').value=city;
+  if (city!==selectedWeatherCity) dailyWeather=undefined;
+  selectedWeatherCity=city;
+  refreshCityWeather();
+  renderWeatherSetting();
+  if (garden && !effect) { renderWindowLabel();draw(); }
+}
+
+function changeWeatherCity(value) {
+  const city=saveWeatherCity(value);
+  if (city===null) query('#daily-weather-status').textContent='暂时无法保存城市设置。';
+  else applyWeatherCity(city);
 }
 
 function renderSceneHeader(pot) {
@@ -694,16 +779,65 @@ const tools = Object.fromEntries(Object.entries(toolNames).map(([kind, text]) =>
 }));
 
 paintBrand(query('[data-brand]'));
-query('#dev-toggle').onclick=()=>{
-  developer=!developer;
+const devDialog=query('#dev-dialog');
+const devCancel=query('#dev-cancel');
+const devConfirm=query('#dev-confirm');
+const devPrompts=[
+  '开发者模式会显示种植时间、天气预览和存档工具。',
+  '预览只改变窗景。快进和照料会直接改变当前种植角。',
+  '退出时会恢复按本地日期和时间运行。确认开启开发者模式？',
+];
+let devStep=0;
+
+function renderDevConfirmation() {
+  query('#dev-progress').textContent=`第 ${devStep+1} 次验证，共 ${devPrompts.length} 次`;
+  query('#dev-message').textContent=devPrompts[devStep];
+  devConfirm.textContent=devStep===devPrompts.length-1?'开启开发者模式':'继续验证';
+  devCancel.focus();
+}
+
+function setDeveloperMode(enabled) {
+  developer=enabled;
+  if (!enabled) {
+    query('.window-menu').open=false;
+    for (const name of ['season','period','weather']) {
+      delete windowPreview[name];
+      query(`#window-${name}`).value='';
+    }
+  }
   try { localStorage.setItem(modeKey,String(developer)); }
   catch { /* The toggle remains usable in this session. */ }
   syncInterface();
   if (garden) {
     renderSceneHeader(currentPot());
     renderDesk(currentPot());
+    renderSceneActions(currentPot());
+    renderWindowLabel();
     if (!effect) draw();
   }
+}
+
+query('#dev-toggle').onclick=async()=>{
+  if (busy) return;
+  if (!developer) {
+    devStep=0;
+    devDialog.showModal();
+    renderDevConfirmation();
+    return;
+  }
+  if (garden?.starter==='used' && !garden.clock?.running && !await play('set_clock',{running:true})) return;
+  setDeveloperMode(false);
+};
+devCancel.onclick=()=>devDialog.close();
+devConfirm.onclick=()=>{
+  if (!devDialog.open) return;
+  if (devStep<devPrompts.length-1) {
+    devStep++;
+    renderDevConfirmation();
+    return;
+  }
+  devDialog.close();
+  setDeveloperMode(true);
 };
 const resetDialog=query('#reset-dialog');
 const resetCancel=query('#reset-cancel');
@@ -779,11 +913,40 @@ query('#window-period').onchange = event => {
   windowPreview.period=event.target.value || undefined;
   renderWindowLabel();draw();
 };
+query('#window-weather').onchange = event => {
+  windowPreview.weather=event.target.value || undefined;
+  renderWindowLabel();draw();
+};
+query('#weather-city').value=selectedWeatherCity;
+query('#daily-weather-form').onsubmit=event=>{
+  event.preventDefault();
+  changeWeatherCity(query('#weather-city').value);
+};
+query('#daily-weather-off').onclick=()=>changeWeatherCity('');
+window.addEventListener('storage',()=>{
+  const city=weatherCity();
+  if (city!==selectedWeatherCity) applyWeatherCity(city);
+});
 query('#next-day').onclick = () => play('next_day');
 query('#live-clock').onclick = () => play('set_clock', {running:!garden?.clock?.running});
 lampSwitch.onclick=()=>{ if (garden) void play('set_lamp',{lit:!lampIsOn()}); };
 lampSwitch.onpointermove=event=>{ if (event.pointerType==='mouse') view.pointer(event); };
 lampSwitch.onpointerleave=()=>view.pointer(null);
+const [boardX,boardY,boardWidth,boardHeight]=noteBoardBounds;
+Object.assign(noticeBoard.style,{
+  left:`${(boardX-3)/384*100}%`,top:`${(boardY-4)/206*100}%`,
+  width:`${(boardWidth+6)/384*100}%`,height:`${(boardHeight+8)/206*100}%`,
+});
+noticeBoard.onpointermove=lampSwitch.onpointermove;
+noticeBoard.onpointerleave=lampSwitch.onpointerleave;
+noticeBoard.onclick=()=>{
+  if (!developer) showPlayPanel('notes');
+  notesPanel.open=true;
+  syncNoticeBoard();
+  notesPanel.querySelector('summary').focus({preventScroll:true});
+  notesPanel.scrollIntoView({block:'nearest'});
+};
+notesPanel.ontoggle=syncNoticeBoard;
 query('#note-form').onsubmit = async event => {
   event.preventDefault();
   const input = query('#note-input');
@@ -797,36 +960,88 @@ function dropPotAt(event) {
   if (pot && !pot.plant) return pot.id;
 }
 
+function transferAt(event) {
+  const cuttingId=view.cuttingAt(event,garden);
+  if (cuttingId) return {kind:'cutting',item:garden.cuttings.find(cutting=>cutting.id===cuttingId),dry:wiltedCuttings.has(cuttingId)};
+  if (garden.starter==='held' && view.starterAt(event)) return {kind:'starter'};
+  const seedId=view.seedlingAt(event,garden);
+  if (seedId) return {kind:'seed',item:garden.nursery.find(seed=>seed.id===seedId)};
+}
+
+function transferProblem(source) {
+  if (source.kind==='cutting') return garden.nursery.length>=garden.capacity ? '水培篮已满，需要先腾出苗位。' : '';
+  if (source.kind==='seed') {
+    if (source.item.stress>=65) return '这株苗已经枯萎了。';
+    if (source.item.roots<100) return '等这段藤长出白根后，就可以移栽。';
+  }
+  return emptyPots().length ? '' : '需要一个空盆才能种植。';
+}
+
+function transfer(source,target,options) {
+  if (source.kind==='cutting') return play('put_in_basket',{cuttingId:source.item.id});
+  if (source.kind==='starter') return play('plant_starter',{potId:target},options);
+  return play('transplant',{seedlingId:source.item.id,potId:target});
+}
+
+function defaultPlantingPot() {
+  const selected=currentPot();
+  if (isDisplayed(selected) && !selected.plant) return selected;
+  return deskPots().find(pot=>!pot.plant);
+}
+
+function clickTransfer(source,detail) {
+  const key=source.item?.id ?? source.kind;
+  const doubleClick=detail===2 && lastTransferClick===key;
+  lastTransferClick=key;
+  selectedCutting=source.kind==='cutting'?source.item.id:undefined;
+  if (selectedCutting) clearPotFocus();
+  if (!effect) draw();
+  const issue=transferProblem(source);
+  if (issue) { readout(issue,true); return; }
+  if (!doubleClick) {
+    readout(source.kind==='cutting'?'已选中剪下的藤段。拖到水培篮，或双击放进去。':'拖到空盆，或双击种进桌上的空盆。');
+    return;
+  }
+  lastTransferClick=undefined;
+  if (source.kind==='cutting') { void transfer(source,'basket'); return; }
+  const pot=defaultPlantingPot();
+  if (pot) void transfer(source,pot.id);
+  else readout('桌上没有空盆。可以摆一个上桌，或拖到收起的空盆名牌。',true);
+}
+
+function dragTargetAt(event,source) {
+  if (source.kind==='pot') return view.deskX(event);
+  if (source.kind==='cutting') return view.basketAt(event) && garden.nursery.length<garden.capacity?'basket':undefined;
+  return dropPotAt(event);
+}
+
 function startDrag(event) {
   canvas.setPointerCapture(drag.pointer);
   canvas.classList.add('grabbing');
-  if (drag.pot) {
-    drag.ghost=el('canvas',undefined,'pot-ghost');
-    drag.ghost.width=120;
-    drag.ghost.height=133;
-    drag.ghost.setAttribute('aria-hidden','true');
-    drawPotGhost(drag.ghost,drag.pot,leafDay());
-    document.body.append(drag.ghost);
-    moveDrag(event);
-    return;
-  }
-  const choices = emptyPots().map(pot => {
-    const choice = el('div',undefined,'drop-pot');
-    choice.dataset.dropPot = pot.id;
-    const icon=el('canvas');
-    icon.width=22;
-    icon.height=24;
-    icon.setAttribute('aria-hidden','true');
-    paintPotIcon(icon,pot.kind);
-    choice.append(icon,el('span',`${potLabel(pot)}${isDisplayed(pot)?'':'（未摆放）'}`));
-    return choice;
-  });
-  dropTargets.replaceChildren(el('span','拖到空盆','drop-label'),...choices);
-  dropTargets.hidden = false;
-  drag.ghost = el('canvas',undefined,'seed-ghost');
-  drag.ghost.width = drag.ghost.height = 110;
+  lastTransferClick=undefined;
+  const {source}=drag;
+  const movingPot=source.kind==='pot';
+  drag.ghost=el('canvas',undefined,movingPot?'pot-ghost':'seed-ghost');
+  drag.ghost.width=movingPot?120:110;
+  drag.ghost.height=movingPot?133:110;
   drag.ghost.setAttribute('aria-hidden','true');
-  drawSeedGhost(drag.ghost,drag.seed,leafDay());
+  if (movingPot) drawPotGhost(drag.ghost,source.item,leafDay());
+  else drawTransferGhost(drag.ghost,source,leafDay());
+  if (source.kind==='starter' || source.kind==='seed') {
+    const choices = emptyPots().map(pot => {
+      const choice = el('div',undefined,'drop-pot');
+      choice.dataset.dropPot = pot.id;
+      const icon=el('canvas');
+      icon.width=22;
+      icon.height=24;
+      icon.setAttribute('aria-hidden','true');
+      paintPotIcon(icon,pot.kind);
+      choice.append(icon,el('span',`${potLabel(pot)}${isDisplayed(pot)?'':'（未摆放）'}`));
+      return choice;
+    });
+    dropTargets.replaceChildren(el('span','空盆','drop-label'),...choices);
+    dropTargets.hidden=false;
+  }
   document.body.append(drag.ghost);
   moveDrag(event);
 }
@@ -834,53 +1049,53 @@ function startDrag(event) {
 function moveDrag(event) {
   const x = event.clientX, y = event.clientY;
   drag.ghost.style.transform = `translate3d(${x}px,${y}px,0) translate(-48%,-91%)`;
-  if (drag.pot) {
-    canvas.classList.toggle('drop-over',view.deskX(event)!==undefined);
-    return;
-  }
-  const target = dropPotAt(event);
-  if (target===drag.target) return;
+  const target=dragTargetAt(event,drag.source);
+  canvas.classList.toggle('drop-over',target!==undefined);
+  if (drag.source.kind==='pot' || target===drag.target) return;
   drag.target=target;
   for (const choice of dropTargets.querySelectorAll('[data-drop-pot]')) choice.classList.toggle('over',choice.dataset.dropPot===target);
-  canvas.classList.toggle('drop-over',Boolean(target));
+  if (!effect) draw();
 }
 
 function endDrag(event, drop = false) {
   if (drag?.pointer !== event.pointerId) return;
-  const {ghost,seed,pot,pointer} = drag;
-  drag = undefined;
+  const {ghost,source,pointer,target:highlight}=drag;
+  drag=undefined;
   if (!ghost) return;
-  const dropX=drop && pot ? view.deskX(event) : undefined;
-  const potId=drop && seed && dropPotAt(event);
+  const target=drop?dragTargetAt(event,source):undefined;
   ghost.remove();
-  dropTargets.hidden = true;
+  dropTargets.hidden=true;
   canvas.classList.remove('grabbing','drop-over');
   if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
-  avoidClickUntil = performance.now()+150;
-  view.pointer(event.pointerType==='mouse' && canvas.matches(':hover') ? event : null);
-  if (potId) void play('transplant',{seedlingId:seed.id,potId});
-  if (dropX!==undefined) void play('move_pot',{potId:pot.id,x:dropX});
-}
-
-function seedAt(event) {
-  const id = view.seedlingAt(event,garden);
-  return garden.nursery.find(seed => seed.id===id && seed.roots>=100 && seed.stress<65);
+  avoidClickUntil=performance.now()+150;
+  view.pointer(event.pointerType==='mouse' && canvas.matches(':hover')?event:null);
+  if (highlight!==undefined && !effect) draw();
+  if (target===undefined) return;
+  if (source.kind==='pot') {
+    void play('move_pot',{potId:source.item.id,x:target});
+    return;
+  }
+  void transfer(source,target,{animate:false});
 }
 
 canvas.onpointerdown = event => {
   if (!event.isPrimary || event.button !== 0 || drag || !garden || busy) return;
-  if (view.fallenAt(event,garden.fallenLeaves) || view.cuttingAt(event,garden)) return;
-  const target=view.potAt(event,garden);
-  const pot=target?.id===selection && view.target(event,garden,boxOpen)==='pot' ? target : undefined;
-  const seed=!pot && emptyPots().length ? seedAt(event) : undefined;
-  if (seed || pot) {
-    view.holdPointer();
-    drag = {seed,pot,pointer:event.pointerId,x:event.clientX,y:event.clientY};
+  if (view.fallenAt(event,garden.fallenLeaves)) return;
+  let source=transferAt(event);
+  if (!source && view.target(event,garden,boxOpen)==='pot') {
+    const pot=view.potAt(event,garden);
+    if (pot.id===selection) source={kind:'pot',item:pot};
   }
+  if (!source || source.kind!=='pot' && transferProblem(source)) return;
+  view.holdPointer();
+  drag={source,pointer:event.pointerId,x:event.clientX,y:event.clientY};
 };
 canvas.onpointerup = event => endDrag(event,true);
 canvas.onpointercancel = event => endDrag(event);
 canvas.onlostpointercapture = event => endDrag(event);
+document.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && drag) endDrag({pointerId:drag.pointer});
+});
 function handlePointerMove(event) {
   if (!garden) return;
   if (drag?.pointer === event.pointerId) {
@@ -891,9 +1106,11 @@ function handlePointerMove(event) {
   }
   if (event.pointerType==='mouse') view.pointer(event);
   if (effect) return;
-  const direct = view.fallenAt(event,garden.fallenLeaves ?? []) || view.cuttingAt(event,garden) || view.pestAt(event,garden,leafDay());
+  const fallen=view.fallenAt(event,garden.fallenLeaves);
+  const source=!fallen && transferAt(event);
+  const direct=fallen || source || view.pestAt(event);
   const target = view.target(event,garden,boxOpen);
-  const grab = !direct && (target==='pot' && view.potAt(event,garden)?.id===selection || emptyPots().length>0 && Boolean(seedAt(event)));
+  const grab=source?!transferProblem(source):!direct && target==='pot' && view.potAt(event,garden)?.id===selection;
   if (tool === 'cut' && !option('cut')) {
     const next = direct || grab ? null : view.hit(event,currentPot(),leafDay());
     if (next !== hover) { hover = next; draw(); }
@@ -921,20 +1138,25 @@ canvas.onpointerleave = event => {
 canvas.onclick = event => {
   if (!garden || busy || performance.now()<avoidClickUntil) return;
   const fallen = view.fallenAt(event,garden.fallenLeaves ?? []);
-  if (fallen) { clearPotFocus(); void play('sweep_leaves',{leafId:fallen}); return; }
-  const cutting = view.cuttingAt(event,garden);
-  if (cutting) {
-    clearPotFocus();
-    if (selectedCutting===cutting) void play('put_in_basket',{cuttingId:cutting});
-    else {
-      selectedCutting = cutting;
-      readout('已选中剪下的藤段。再点一次放进水培篮。');
-      if (!effect) draw();
-    }
-    return;
+  const source=!fallen && transferAt(event);
+  if (source) { clickTransfer(source,event.detail); return; }
+  lastTransferClick=undefined;
+  if (selectedCutting) {
+    selectedCutting=undefined;
+    if (!effect) draw();
   }
+  if (fallen) { clearPotFocus(); void play('sweep_leaves',{leafId:fallen}); return; }
   const target = view.target(event,garden,boxOpen);
-  const pestPot=view.pestAt(event,garden,leafDay());
+  if (boxOpen && target==='box') {
+    const harvestId=view.harvestAt(event);
+    if (harvestId) {
+      const pot=defaultPlantingPot();
+      if (pot) void play('plant_harvest',{harvestId,potId:pot.id});
+      else readout('先在桌上准备一个空盆，再点发芽的红薯。',true);
+      return;
+    }
+  }
+  const pestPot=view.pestAt(event);
   if (pestPot && (!target || target==='pot') && (!tool || tool==='spray_pesticide')) {
     const wasSpraying=tool==='spray_pesticide';
     if (pestPot!==selection) selectPot(pestPot);
@@ -977,6 +1199,7 @@ canvas.onclick = event => {
 };
 
 document.addEventListener('click',event=>{
+  if (event.target!==canvas) lastTransferClick=undefined;
   if (!garden || busy || drag || event.target.closest('canvas,button,select,option,label,textarea,input,summary,a')) return;
   clearPotFocus();
 });
@@ -1011,14 +1234,20 @@ async function sync() {
 try { await loadArt(); } catch { readout('有容器素材没加载成功。', true); }
 for (const [kind,control] of Object.entries(tools)) paintTool(control.firstElementChild,kind);
 await sync();
+refreshCityWeather();
+renderWeatherSetting();
 query('#garden').setAttribute('aria-busy', 'false');
 function refreshGarden() {
   if (document.hidden) return;
+  refreshCityWeather();
   if (renderCuttingCountdown() && !effect) draw();
   void sync();
 }
 setInterval(refreshGarden,1000);
-document.addEventListener('visibilitychange',refreshGarden);
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden && garden && !effect) { renderWindowLabel();draw(); }
+  refreshGarden();
+});
 setInterval(() => {
   if (document.hidden || effect || !garden || garden.clock?.running) return;
   renderWindowLabel();draw();

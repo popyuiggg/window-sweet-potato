@@ -58,14 +58,16 @@ try {
   await page.waitForSelector('.canvas-frame[data-room-art="loaded"]');
   await page.locator('#window-summary').click();
   await page.locator('#window-period').selectOption('day');
+  await page.locator('#window-weather').selectOption('clear');
   await page.locator('#window-summary').click();
 
   await page.emulateMedia({reducedMotion:'no-preference'});
-  const scenePixels = async (wallDx=0,backDx=0) => page.locator('#scene').evaluate((canvas,[wallDx,backDx]) => {
+  const scenePixels = async (wallDx=0,landDx=0,branchDx=0) => page.locator('#scene').evaluate((canvas,[wallDx,landDx,branchDx]) => {
     const ctx=canvas.getContext('2d');
     function part(x,y) { return Array.from(ctx.getImageData(x,y,24,24).data); }
-    return {sky:part(88+backDx,59),wall:part(513+wallDx,120),pot:part(345,317),desk:part(564,369)};
-  },[wallDx,backDx]);
+    return {land:part(112+landDx,186),branch:part(110+branchDx,56),
+      wall:part(513+wallDx,120),pot:part(345,317),desk:part(564,369)};
+  },[wallDx,landDx,branchDx]);
   const center = await xy(192,103);
   await page.mouse.move(center.x,center.y);
   await wait(330);
@@ -74,11 +76,12 @@ try {
   await page.mouse.move(edge.x,edge.y);
   await wait(330);
   const moved = await scenePixels();
-  const aligned = await scenePixels(-3,-7);
+  const aligned = await scenePixels(-3,-6,-8);
   const difference = (a,b) => a.reduce((sum,value,index)=>sum+Math.abs(value-b[index]),0)/a.length;
-  assert.notDeepEqual(moved.sky,still.sky);
+  assert.notDeepEqual(moved.land,still.land);
   assert.notDeepEqual(moved.wall,still.wall);
-  assert.deepEqual(aligned.sky,still.sky);
+  assert.deepEqual(aligned.land,still.land);
+  assert(difference(aligned.branch,still.branch)<difference(moved.branch,still.branch)*.35);
   assert.deepEqual(aligned.wall,still.wall);
   assert.deepEqual(moved.desk,still.desk);
   assert(difference(moved.pot,still.pot)<.6);
@@ -119,7 +122,7 @@ try {
   await clickAt(cutPoint);
   await shown('#feedback','已选中剪下的藤段');
   assert.equal((await read()).revision,beforeCutting.revision);
-  await clickAt(cutPoint);
+  await page.mouse.dblclick(cutPoint.x,cutPoint.y);
   await shown('#capacity','1 / 3');
   assert.equal((await read()).cuttings.length,0);
 
@@ -183,7 +186,7 @@ try {
   assert.equal(result.structuredContent.garden.clock.running,true);
   await shown('#live-clock','暂停自然时间');
   assert.deepEqual(errors,[]);
-  console.log(`Verified tool-independent leaf pickup, two-click cutting, ghost drag cancel and drop, continuous growth, midnight, pause, manual advance and MCP parity.\n${scratch}`);
+  console.log(`Verified tool-independent leaf pickup, double-clicking cuttings, ghost drag cancel and drop, continuous growth, midnight, pause, manual advance and MCP parity.\n${scratch}`);
 } finally {
   if (client) await client.close();
   if (browser) await browser.close();

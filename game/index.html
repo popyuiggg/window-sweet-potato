@@ -13,11 +13,11 @@
       <div class="brand"><canvas width="22" height="22" data-brand aria-hidden="true"></canvas><h1>窗边番薯</h1></div>
       <div class="clock">
         <span id="day">第 1 天</span>
+        <span id="paused-status" data-play-only title="可在开发者模式恢复自然时间" hidden>生长已暂停</span>
         <span id="clock-phase" data-dev-only hidden></span>
         <button id="live-clock" type="button" class="button" data-dev-only aria-pressed="false" title="现实 24 小时经过一个游戏日">开启自然时间</button>
         <button id="next-day" type="button" class="button primary" data-dev-only>过一天 <span aria-hidden="true">→</span></button>
       </div>
-      <button id="dev-toggle" type="button" class="dev-toggle" aria-pressed="false">开发者模式<span class="switch-indicator" aria-hidden="true"></span></button>
     </div>
   </header>
   <main class="workspace" id="garden" aria-busy="true">
@@ -25,11 +25,17 @@
       <div class="scene-top">
         <div class="scene-heading"><h2 id="view-heading">窗边种植角</h2><p id="scene-subtitle"></p></div>
         <div class="view-controls">
+          <span id="weather-label" data-play-only></span>
           <details class="window-menu" data-dev-only>
             <summary id="window-summary">窗景</summary>
             <div class="window-options">
-              <label>窗外<select id="window-season"><option value="">随种植日</option><option value="0">春</option><option value="1">夏</option><option value="2">秋</option><option value="3">冬</option></select></label>
+              <label>窗外<select id="window-season"><option value="">随现实日期</option><option value="0">春</option><option value="1">夏</option><option value="2">秋</option><option value="3">冬</option></select></label>
               <label>天光<select id="window-period"><option value="">随本地时间</option><option value="dawn">清晨</option><option value="day">白昼</option><option value="dusk">黄昏</option><option value="night">夜晚</option></select></label>
+              <label>天气<select id="window-weather">
+                <option value="">自动</option><option value="clear">晴朗</option><option value="cloudy">多云</option>
+                <option value="overcast">阴天</option><option value="fog">有雾</option><option value="rain">下雨</option>
+                <option value="snow">飘雪</option><option value="wind">大风</option>
+              </select></label>
               <p id="window-calendar"></p>
             </div>
           </details>
@@ -39,9 +45,10 @@
       </div>
       <div class="canvas-frame">
         <canvas id="scene" width="384" height="206" role="img" aria-label="窗边的番薯和陶盆"></canvas>
+        <button id="notice-board" type="button" aria-label="打开墙上留言板" aria-controls="notes" aria-expanded="false" title="打开墙上留言板"></button>
         <button id="lamp-switch" type="button" aria-label="吊灯" aria-pressed="false" title="开灯"></button>
-        <div id="drop-targets" class="drop-targets" hidden></div>
       </div>
+      <div id="drop-targets" class="drop-targets" hidden></div>
       <div id="play-dock"></div>
       <div class="scene-inventory">
         <div class="desk-actions pot-layout" id="pot-layout"></div>
@@ -77,11 +84,33 @@
       <section class="section" data-dev-only aria-label="存档"><button id="reset-save" type="button" class="button danger">清空存档</button></section>
     </aside>
   </main>
-  <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-message">
-    <p id="reset-progress" class="reset-progress"></p>
+  <footer class="game-footer">
+    <details id="daily-weather">
+      <summary>当地天气</summary>
+      <form id="daily-weather-form">
+        <label for="weather-city">城市</label>
+        <input id="weather-city" type="text" placeholder="例如杭州市" maxlength="32" required>
+        <button class="button small" type="submit">保存城市</button>
+      </form>
+      <p id="daily-weather-status" role="status">使用离线天气。</p>
+      <button id="daily-weather-off" class="button small" type="button" hidden>使用离线天气</button>
+    </details>
+    <button id="dev-toggle" type="button" class="dev-toggle" aria-pressed="false">开发者模式<span class="switch-indicator" aria-hidden="true"></span></button>
+  </footer>
+  <dialog id="dev-dialog" class="confirm-dialog" aria-labelledby="dev-title" aria-describedby="dev-message">
+    <p id="dev-progress" class="confirm-progress"></p>
+    <h2 id="dev-title">开启开发者模式</h2>
+    <p id="dev-message" class="confirm-message"></p>
+    <div class="confirm-actions">
+      <button type="button" class="button" id="dev-cancel" autofocus>取消</button>
+      <button type="button" class="button primary" id="dev-confirm"></button>
+    </div>
+  </dialog>
+  <dialog id="reset-dialog" class="confirm-dialog" aria-labelledby="reset-title" aria-describedby="reset-message">
+    <p id="reset-progress" class="confirm-progress"></p>
     <h2 id="reset-title">清空存档</h2>
-    <p id="reset-message"></p>
-    <div class="reset-actions">
+    <p id="reset-message" class="confirm-message"></p>
+    <div class="confirm-actions">
       <button type="button" class="button" id="reset-cancel" autofocus>取消</button>
       <button type="button" class="button danger" id="reset-confirm"></button>
     </div>
