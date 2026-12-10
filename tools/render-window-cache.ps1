@@ -1,30 +1,25 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$sourceDir = Join-Path (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../game')).Path 'assets'
-$cacheDir = Join-Path $PSScriptRoot '../.cache/room-art'
+$gameDir = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../game')).Path
+$sourceDir = Join-Path $gameDir 'assets'
+$cacheDir = Join-Path $gameDir 'room-art'
+$artwork = Get-Content -LiteralPath (Join-Path $gameDir 'room-art.json') -Raw | ConvertFrom-Json -AsHashtable
 $null = New-Item -ItemType Directory -Path $cacheDir -Force
 
-foreach ($item in @(
-    @{Name='pixel-room.png';Width=384;Height=206}, @{Name='seasons-atlas.png';Width=288;Height=288},
-    @{Name='large-pot-cutaway.png';Width=180;Height=196}, @{Name='parcel-states.png';Width=440}, @{Name='foam-box-states.png';Width=440},
-    @{Name='terracotta-pot-v2.png';Width=192}, @{Name='painted-terracotta-pot-v2.png';Width=192}, @{Name='large-terracotta-states-v2.png';Width=440},
-    @{Name='transparent-water-basket-v2.png';Width=192}, @{Name='hanging-lamp-states.png';Width=240},
-    @{Name='small-pots-glazes.png';Width=400}, @{Name='small-pots-clays.png';Width=400},
-    @{Name='wall-paintings-jan-jun.png';Width=456}, @{Name='wall-paintings-jul-dec.png';Width=456},
-    @{Name='gold-sweet-potato.png';Width=240}, @{Name='gardening-tool-icons.png';Width=384}, @{Name='drying-net-states-v3.png';Width=640}
-)) {
-    $source = [System.Drawing.Image]::FromFile((Join-Path $sourceDir $item.Name))
-    $height = $item.Height
-    if (!$height) { $height = [Math]::Round($source.Height * $item.Width / $source.Width) }
-    $cache = [System.Drawing.Bitmap]::new($item.Width,$height,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+foreach ($name in $artwork.Keys) {
+    $item = $artwork[$name]
+    $source = [System.Drawing.Image]::FromFile((Join-Path $sourceDir $item.file))
+    $height = $item.height
+    if (!$height) { $height = [Math]::Round($source.Height * $item.width / $source.Width) }
+    $cache = [System.Drawing.Bitmap]::new($item.width,$height,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     try {
         $graphics = [System.Drawing.Graphics]::FromImage($cache)
         try {
             $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
             $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
             $graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
-            $graphics.DrawImage($source,0,0,$item.Width,$height)
+            $graphics.DrawImage($source,0,0,$item.width,$height)
         } finally { $graphics.Dispose() }
-        $cache.Save((Join-Path $cacheDir $item.Name),[System.Drawing.Imaging.ImageFormat]::Png)
+        $cache.Save((Join-Path $cacheDir "$name.png"),[System.Drawing.Imaging.ImageFormat]::Png)
     } finally { $cache.Dispose(); $source.Dispose() }
 }

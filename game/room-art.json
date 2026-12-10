@@ -1,0 +1,18 @@
+{
+  "pixel-room": { "file": "pixel-room.png", "width": 384, "height": 206 },
+  "seasons": { "file": "seasons-atlas.png", "width": 288, "height": 288 },
+  "parcel": { "file": "parcel-states.png", "width": 440 },
+  "foam": { "file": "foam-box-states.png", "width": 440 },
+  "clay-v2": { "file": "terracotta-pot-v2.png", "width": 192 },
+  "painted-v2": { "file": "painted-terracotta-pot-v2.png", "width": 192 },
+  "harvest-v2": { "file": "large-terracotta-states-v2.png", "width": 440 },
+  "basket-v2": { "file": "transparent-water-basket-v2.png", "width": 192 },
+  "hanging-lamp": { "file": "hanging-lamp-states.png", "width": 240 },
+  "small-glazes": { "file": "small-pots-glazes.png", "width": 400 },
+  "small-clays": { "file": "small-pots-clays.png", "width": 400 },
+  "wall-art-early": { "file": "wall-paintings-jan-jun.png", "width": 456 },
+  "wall-art-late": { "file": "wall-paintings-jul-dec.png", "width": 456 },
+  "gold-trophy": { "file": "gold-sweet-potato.png", "width": 240 },
+  "gardening-tools": { "file": "gardening-tool-icons.png", "width": 384 },
+  "drying-net": { "file": "drying-net-states-v3.png", "width": 640 }
+}

@@ -46,12 +46,10 @@ let art = { panes: fallbackPanes };
 
 export async function loadWindowArt(getUrl) {
   async function decode(name) {
-    const url = getUrl(name);
-    if (!url) return null;
     const image = new Image();
-    image.src = url;
+    image.src=getUrl(name);
     try { await image.decode(); return image; }
-    finally { URL.revokeObjectURL(url); }
+    catch { return null; }
   }
   const [room,views,lamps,early,late,gold,netCells]=await Promise.all([
     decode('pixel-room'),decode('seasons'),spriteCells(getUrl('hanging-lamp'),2),

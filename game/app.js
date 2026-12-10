@@ -298,21 +298,12 @@ function soilWaterText(water) {
 
 function renderCareAlert(pot) {
   const alert = query('#care-alert');
-  const plant = pot?.plant;
-  if (!plant || plant.stress >= 65) { alert.hidden=true; return; }
-  const capacity = pot.kind === 'harvest' ? 54 : 25;
-  const checks = [
-    [plant.water < 23,'盆土缺水','点盆浇普通水'],
-    [plant.water > 92,'盆土过湿','先等盆土稍干'],
-    [plant.compaction > 72,'表土板结','用筷子松土'],
-    [plant.nodes.length - 1 > capacity,'枝叶太密','剪去一段太密的侧藤'],
-    [Number.isInteger(plant.pestSince),'藤叶有虫害',plant.pesticideDay?'已喷药，次日生效':'用杀虫剂喷洒藤叶'],
-  ].filter(([applies])=>applies);
-  const causes = pot.health?.causes ?? checks.map(([,cause])=>cause);
-  const advice = pot.health?.advice ?? checks[0]?.[2] ?? '维持土壤湿润和透气';
-  alert.hidden = causes.length === 0 && plant.stress < 15;
-  alert.classList.toggle('critical',plant.stress >= 60);
-  const status = plant.stress >= 60 ? '濒危。' : plant.stress >= 38 ? '正在萎蔫。' : '';
+  const health=pot?.health;
+  if (!health || health.stage==='dead') { alert.hidden=true; return; }
+  const {causes,advice,stage}=health;
+  alert.hidden=causes.length===0 && stage==='healthy';
+  alert.classList.toggle('critical',stage==='critical');
+  const status=stage==='critical'?'濒危。':stage==='wilt'?'正在萎蔫。':'';
   alert.textContent = `${status}${causes.length ? `${causes.join('、')}。${advice}。` : '土壤条件已改善，维持照料，叶色会慢慢恢复。'}`;
 }
 
@@ -997,10 +988,6 @@ async function sync() {
     const response = await fetch('/api/garden', { cache: 'no-store' });
     if (!response.ok) throw new Error();
     const newState = await response.json();
-    if (newState.vineRules !== 3 && location.hostname === '127.0.0.1' && ['43871', '43874'].includes(location.port)) {
-      location.replace('http://127.0.0.1:43875/');
-      return;
-    }
     if (busy || newState.revision < (garden?.revision ?? -1)) return;
     if (newState.revision === garden?.revision) {
       if (newState.clock?.elapsed > (garden.clock?.elapsed ?? 0)) syncTime(newState);

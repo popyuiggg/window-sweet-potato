@@ -12,6 +12,8 @@
 
 `game/` 放游戏和场景素材，`tools/` 放构建脚本和 MCP 源码，`tests/` 放游戏规则和浏览器测试。
 
+当前素材的来源和绘制方式见[素材审计](docs/asset-audit.md)。
+
 在 Windows 上用 PowerShell 7 运行 `npm ci` 和 `npm run build`，重新构建场景和 MCP。运行 `npx playwright-core install chromium` 后，可用 `npm test` 运行测试。也可以通过环境变量 `CHROME_PATH` 使用本机安装的 Chrome。测试使用独立的存档和端口。
 
 内置 MCP 桥接程序的第三方许可见 [第三方声明](game/third-party-notices.txt)。

@@ -6,6 +6,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { createGarden, resetGarden, readGarden, changeGarden, advanceClock, advanceCuttings } = require('./garden.cjs');
+const artwork = require('./room-art.json');
 
 const port = Number(process.env.SWEET_POTATO_TRIAL_PORT || 43875);
 const address = `127.0.0.1:${port}`;
@@ -18,8 +19,8 @@ const staticFiles = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/pixel.js', ['pixel.js', 'text/javascript; charset=utf-8']],
 ]);
-for (const name of ['terracotta-pot', 'painted-terracotta-pot', 'large-terracotta-pot', 'transparent-water-basket']) {
-  staticFiles.set(`/assets/${name}.png`, [`assets/${name}.png`, 'image/png']);
+for (const name of Object.keys(artwork)) {
+  staticFiles.set(`/room-art/${name}.png`, [`room-art/${name}.png`, 'image/png']);
 }
 
 function readSave(file) {

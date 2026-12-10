@@ -7,13 +7,11 @@ export { leafScale };
 export { vinePose, leafSlots, detachedLayout };
 
 const sceneHeight = 206;
-const ink = '#4c3527';
 const innerGreen = '#789a53';
 const assets = {};
 const tableTop = 174;
 const foamY = 185, foamWidth = 64;
 const parcelWidth = 44;
-const files = { clay: 'terracotta-pot', painted: 'painted-terracotta-pot', harvest: 'large-terracotta-pot', basket: 'transparent-water-basket' };
 const toolKinds=['water','fertilize','cut','loosen','shovel','spray_pesticide'];
 
 function rect(ctx, x, y, w, h, color) {
@@ -135,41 +133,18 @@ function tuber(ctx, x, y, scale = 1, sprout = true, spoiled = false) {
   }
 }
 
-function bundledImage(prefix) {
-  const style = getComputedStyle(document.documentElement);
-  const parts = [];
-  for (let index = 0; ; index++) {
-    const part = style.getPropertyValue(`--${prefix}-part-${index}`).trim();
-    if (!part) break;
-    parts.push(part.slice(1, -1));
-  }
-  if (!parts.length) return null;
-  const decoded = atob(parts.join(''));
-  const bytes = Uint8Array.from(decoded, char => char.charCodeAt(0));
-  return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-}
+const roomArtUrl=name=>`/room-art/${name}.png`;
 
 export async function loadArt() {
-  const large=bundledImage('harvest-v2');
-  const sources=Object.entries(files)
-    .filter(([kind])=>kind!=='harvest' || !large)
-    .map(([kind,name])=>[[kind],bundledImage(`${kind}-v2`) || `/assets/${name}.png`]);
-  if (large) sources.push([['harvest','section'],large]);
-  else {
-    const section=bundledImage('section');
-    if (section) sources.push([['section'],section]);
-  }
-  for (const kind of ['parcel','foam']) {
-    const source = bundledImage(kind);
-    if (source) sources.push([[kind,`${kind}-open`],source]);
-  }
-  sources.push(
-    [['celadon','porcelain','indigo','sand'],bundledImage('small-glazes'),2],
-    [['vermilion','stoneware','honey','charcoal'],bundledImage('small-clays'),2],
-    [toolKinds.map(kind=>`tool-${kind}`),bundledImage('gardening-tools'),3],
-  );
-  await Promise.all([loadWindowArt(bundledImage),...sources.map(async ([keys,source,columns=keys.length])=>{
-    const cells=await spriteCells(source,columns,keys.length/columns);
+  const sources=[
+    [['clay'],'clay-v2'], [['painted'],'painted-v2'], [['basket'],'basket-v2'],
+    [['harvest','section'],'harvest-v2'], [['parcel','parcel-open'],'parcel'], [['foam','foam-open'],'foam'],
+    [['celadon','porcelain','indigo','sand'],'small-glazes',2],
+    [['vermilion','stoneware','honey','charcoal'],'small-clays',2],
+    [toolKinds.map(kind=>`tool-${kind}`),'gardening-tools',3],
+  ];
+  await Promise.all([loadWindowArt(roomArtUrl),...sources.map(async ([keys,name,columns=keys.length])=>{
+    const cells=await spriteCells(roomArtUrl(name),columns,keys.length/columns);
     for (const [index,cell] of cells.entries()) if (cell) assets[keys[index]]=cell;
   })]);
   document.querySelector('.canvas-frame').dataset.roomArt = 'loaded';

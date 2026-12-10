@@ -3,7 +3,7 @@ export async function spriteCells(source, columns=1, rows=1) {
   const sprite=new Image();
   sprite.src=source;
   try { await sprite.decode(); }
-  finally { if (source.startsWith('blob:')) URL.revokeObjectURL(source); }
+  catch { return []; }
 
   const buffer=document.createElement('canvas');
   buffer.width=sprite.width;

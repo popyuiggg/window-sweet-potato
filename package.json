@@ -1,11 +1,12 @@
 {
   "name": "window-sweet-potato",
   "version": "0.1.0",
+  "type": "module",
   "private": true,
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node game/server.cjs --open",
-    "build": "pwsh -NoProfile -File tools/render-window-cache.ps1 && node tools/inline-room-art.cjs && node tools/build-scene.cjs && esbuild tools/mcp-source.mjs --bundle --platform=node --format=esm --target=node22 --minify --legal-comments=eof --outfile=game/mcp.mjs",
+    "build": "pwsh -NoProfile -File tools/render-window-cache.ps1 && node tools/build-scene.cjs && esbuild tools/mcp-source.mjs --bundle --platform=node --format=esm --target=node22 --minify --legal-comments=eof --outfile=game/mcp.mjs",
     "test": "node tests/run.mjs"
   },
   "devDependencies": {
