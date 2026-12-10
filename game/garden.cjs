@@ -4,6 +4,7 @@ const { estimatedBirth, leafScale, leafMaturityDays, leafSenescenceDays, stresse
 const { arrangeDesk, addDeskPot, deskLimit, deskFits, deskMove, sizes, shelf, basketX, foamX, vinePose, leafSlots, vineStemWidth, vineStemTone, cuttingLayout } = require('./scene-layout.cjs');
 const { potSpecs:pots } = require('./pot-catalog.cjs');
 const basketCapacity = 3;
+const desktopCapacity = 1;
 const nurseryDays = 7;
 const nurseryEvaporationPerDay = 100 / 32;
 const nurseryUptakePerSeed = .08;
@@ -25,7 +26,7 @@ function createGarden() {
   return {
     version: 1, revision: 0, resetGeneration:0, sequence: 1, day: 1, starter: 'parcel', clock: { running:false, elapsed:0, daySeconds, startOnPlanting:true }, lampLit:null,
     rng: 895131, eventRng:eventSeed, pots: [{ id: 'pot-1', kind: 'clay', plant: null }],
-    desk: [{potId:'pot-1',x:180}],
+    desk: [{potId:'pot-1',x:180}], desktopPots: [],
     cuttings: [], nursery: [], nurseryWater: 100, deliveries: [], harvest: [], driedSweetPotatoes: 0, driedStockUnit:'strips',
     goldSweetPotatoes:0, goldHarvests:[],
     fallenLeaves: [], notes: [], log: [],
@@ -440,6 +441,9 @@ function normalizeSavedGarden(garden) {
   garden.goldHarvests ??= [];
   garden.eventRng ??= eventSeed;
   garden.desk ??= chooseLegacyDesk(garden.pots);
+  garden.desktopPots = Array.isArray(garden.desktopPots)
+    ? [...new Set(garden.desktopPots)].filter(id=>garden.pots.some(pot=>pot.id===id)).slice(0,desktopCapacity)
+    : [];
   const row=displayedPots(garden);
   if (!deskFits(row)) garden.desk=arrangeDesk(row);
   if (garden.nurseryWater === undefined) {
@@ -591,6 +595,7 @@ function readGarden(garden) {
   }
   snapshot.capacity = basketCapacity;
   snapshot.deskCapacity = deskLimit(displayedPots(snapshot));
+  snapshot.desktopCapacity = desktopCapacity;
   snapshot.catalog = Object.entries(pots).map(([kind,{name,small}])=>({kind,name,small}));
   snapshot.canRecover = canRecover(snapshot);
   snapshot.vineRules = 3;
@@ -602,6 +607,7 @@ function readGarden(garden) {
   delete snapshot.rng;
   delete snapshot.eventRng;
   delete snapshot.goldHarvests;
+  delete snapshot.savedAt;
   return snapshot;
 }
 
@@ -841,6 +847,13 @@ function apply(garden, input, actor, now) {
       requireThat(typeof input.lit==='boolean','请选择开灯或关灯。');
       garden.lampLit=input.lit;
       return input.lit?'打开了吊灯。':'关上了吊灯。';
+    case 'set_desktop_pot': {
+      const pot=target();
+      requireThat(typeof input.pinned==='boolean','请选择添加或移除桌面摆件。');
+      if (!input.pinned) garden.desktopPots=garden.desktopPots.filter(id=>id!==pot.id);
+      else garden.desktopPots=[pot.id];
+      return input.pinned?`把${pots[pot.kind].name}选作桌面摆件。`:`从桌面摆件移除了${pots[pot.kind].name}。`;
+    }
     case 'post_note': {
       const message = typeof input.text === 'string' ? input.text.trim() : '';
       requireThat(message.length > 0 && message.length <= 500, '留言需要 1 到 500 个字。');

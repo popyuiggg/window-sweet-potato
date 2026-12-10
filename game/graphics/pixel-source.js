@@ -212,26 +212,37 @@ function starterPotato(ctx,x,y,scale=1) {
 }
 
 const roomArtUrl=name=>`/room-art/${name}.png`;
+const toolArt=[toolKinds.map(kind=>`tool-${kind}`),'gardening-tools',3];
 
-export async function loadArt() {
-  const sources=[
-    [['clay'],'clay-v2'], [['painted'],'painted-v2'], [['basket'],'basket-v2'],
-    [['harvest','section'],'harvest-v2'], [['parcel','parcel-open'],'parcel'], [['foam','foam-open'],'foam'],
-    [['celadon','porcelain','indigo','sand'],'small-glazes',2],
-    [['vermilion','stoneware','honey','charcoal'],'small-clays',2],
-    [toolKinds.map(kind=>`tool-${kind}`),'gardening-tools',3],
-    [['leaf-heart','leaf-pointed','leaf-lobed'],'foliage',3],
-    [['starter'],'starter-sprout'],
-    [['focus-bracket'],'pot-focus-bracket'],
-    [['focus-arrow'],'pot-focus-arrow'],
-  ];
-  await Promise.all([loadWindowArt(roomArtUrl),...sources.map(async ([keys,name,columns=keys.length])=>{
+async function loadSprites(sources) {
+  await Promise.all(sources.map(async ([keys,name,columns=keys.length])=>{
     const cells=await spriteCells(roomArtUrl(name),columns,keys.length/columns);
     for (const [index,cell] of cells.entries()) if (cell) assets[keys[index]]=cell;
-  })]);
+  }));
+}
+
+export async function loadPotArt() {
+  await loadSprites([
+    [['clay'],'clay-v2'], [['painted'],'painted-v2'], [['harvest','section'],'harvest-v2'],
+    [['celadon','porcelain','indigo','sand'],'small-glazes',2],
+    [['vermilion','stoneware','honey','charcoal'],'small-clays',2],
+    [['leaf-heart','leaf-pointed','leaf-lobed'],'foliage',3],
+  ]);
   foliageMaterials=['leaf-heart','leaf-pointed','leaf-lobed'].map(kind=>prepareLeafMaterial(assets[kind]));
   foliageSprites.clear();
+}
+
+export async function loadArt() {
+  await Promise.all([loadPotArt(),loadWindowArt(roomArtUrl),loadSprites([
+    [['basket'],'basket-v2'], [['parcel','parcel-open'],'parcel'], [['foam','foam-open'],'foam'],
+    toolArt,
+    [['starter'],'starter-sprout'], [['focus-bracket'],'pot-focus-bracket'], [['focus-arrow'],'pot-focus-arrow'],
+  ])]);
   document.querySelector('.canvas-frame').dataset.roomArt = 'loaded';
+}
+
+export async function loadDesktopArt() {
+  await Promise.all([loadPotArt(),loadSprites([toolArt])]);
 }
 
 function object(ctx, kind, x, y, scale = 1) {
@@ -892,6 +903,70 @@ export function drawPotGhost(canvas,pot,day) {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.translate(0,canvas.height-shelf-4);
   paintPottedPlant(ctx,centered,false,null,null,1,day,{});
+}
+
+export function createDesktopPotView(canvas) {
+  const source=document.createElement('canvas');
+  source.width=sceneWidth;
+  source.height=shelf+5;
+  const ctx=source.getContext('2d',{willReadFrequently:true});
+  const output=canvas.getContext('2d');
+  output.imageSmoothingEnabled=false;
+  let previousPot,previousDay,projection;
+
+  function prepare(pot,day) {
+    const {width,height}=source;
+    const anchor=pot.deskX??180;
+    ctx.clearRect(0,0,width,height);
+    const pests=[];
+    paintPottedPlant(ctx,{...pot,deskX:anchor},false,null,null,1,day,{},pests);
+    paintPests(ctx,pestPositions(pests,day*86400000));
+    const pixels=ctx.getImageData(0,0,width,height).data;
+    let left=width,right=0,top=height,bottom=0;
+    for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+      if (pixels[(y*width+x)*4+3]<12) continue;
+      left=Math.min(left,x);
+      right=Math.max(right,x+1);
+      top=Math.min(top,y);
+      bottom=Math.max(bottom,y+1);
+    }
+    if (right<=left || bottom<=top) return null;
+    const base=potOrigin(pot.kind,anchor);
+    left=Math.min(left,Math.round(anchor-24));
+    right=Math.max(right,Math.round(anchor+39));
+    top=Math.min(top,Math.max(0,Math.round(base.y-50)));
+    const w=right-left,h=bottom-top;
+    const scale=Math.min(1.55,(canvas.width-10)/w,(canvas.height-8)/h);
+    const drawWidth=Math.round(w*scale), drawHeight=Math.round(h*scale);
+    const x=Math.round(clamp(canvas.width/2-(anchor-left)*scale,5,canvas.width-5-drawWidth));
+    const y=canvas.height-4-drawHeight;
+    return {base,left,top,w,h,x,y,drawWidth,drawHeight};
+  }
+
+  return (pot,day,effect,progress=1)=>{
+    if (pot!==previousPot || day!==previousDay) {
+      projection=prepare(pot,day);
+      previousPot=pot;
+      previousDay=day;
+    }
+    output.clearRect(0,0,canvas.width,canvas.height);
+    if (!projection) return;
+    const {base,left,top,w,h,x,y,drawWidth,drawHeight}=projection;
+    output.drawImage(source,left,top,w,h,x,y,drawWidth,drawHeight);
+    if (effect) {
+      output.save();
+      output.translate(x,y);
+      output.scale(drawWidth/w,drawHeight/h);
+      output.translate(-left,-top);
+      if (effect.action==='water' || effect.action==='fertilize') watering(output,base.x,base.y,progress,effect.action==='fertilize');
+      if (effect.action==='loosen' || effect.action==='shovel') workingSoil(output,base.x,base.y,progress,effect.action==='shovel');
+      if (effect.action==='cut' && effect.before) {
+        const before={...effect.before,deskX:effect.before.deskX??base.x};
+        pruning(output,pot,{previousPots:new Map([[pot.id,before]]),nodeId:effect.nodeId},progress);
+      }
+      output.restore();
+    }
+  };
 }
 
 export function createView(canvas) {

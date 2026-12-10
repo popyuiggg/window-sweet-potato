@@ -1,4 +1,4 @@
-import { createView, drawTransferGhost, drawPotGhost, loadArt, paintBrand, paintTool, paintPotIcon, stackLayout, windowState, noteBoardBounds,
+import { createView, drawTransferGhost, drawPotGhost, loadArt, paintBrand, paintTool, paintPotIcon, createDesktopPotView, stackLayout, windowState, noteBoardBounds,
   weatherDay, weatherCity, saveWeatherCity, loadDailyWeather } from './pixel.js';
 
 const query = selector => document.querySelector(selector);
@@ -735,8 +735,121 @@ function renderSceneHeader(pot) {
   if (subtitle.textContent!==status) subtitle.textContent=status;
 }
 
+const desktopDialog=query('#desktop-dialog');
+const desktopFeedback=query('#desktop-feedback');
+const desktopBridge=window.gardenDesktop;
+const desktopPin=query('#desktop-always-on-top');
+const timeFlight=query('#time-flight');
+let seenStartup='', shownAt=0, timeFlightTimer;
+let desktopListKey='';
+let desktopPreviewKey='';
+
+function renderDesktopPreview(pins) {
+  const preview=query('#desktop-preview');
+  preview.hidden=pins.length===0;
+  const key=JSON.stringify([garden.revision,pins]);
+  if (desktopPreviewKey===key) return;
+  desktopPreviewKey=key;
+  const selected=pins.map(id=>garden.pots.find(pot=>pot.id===id)).filter(Boolean);
+  preview.replaceChildren(...selected.map(pot=>{
+    const sprite=el('canvas');
+    sprite.width=200; sprite.height=184;
+    sprite.setAttribute('role','img');
+    sprite.setAttribute('aria-label',potLabel(pot));
+    createDesktopPotView(sprite)(pot,leafDay());
+    return sprite;
+  }));
+}
+
+function renderDesktopPots() {
+  if (!desktopDialog.open || !garden) return;
+  const pins=garden.desktopPots??[];
+  renderDesktopPreview(pins);
+  const limit=garden.desktopCapacity??1;
+  const key=JSON.stringify([pins,limit,garden.pots.map(({id,kind})=>[id,kind])]);
+  if (desktopListKey===key) return;
+  desktopListKey=key;
+  query('#desktop-count').textContent=`${pins.length} / ${limit}`;
+  const focused=document.activeElement?.dataset.potId;
+  const choices=garden.pots.map(pot=>{
+    const pinned=pins.includes(pot.id);
+    const control=button(undefined,async ()=>{
+      desktopFeedback.textContent='';
+      if (!await play('set_desktop_pot',{potId:pot.id,pinned:!pinned},{animate:false})) {
+        desktopFeedback.textContent=query('#feedback').textContent;
+      }
+    },'desktop-choice');
+    control.dataset.potId=pot.id;
+    control.setAttribute('aria-pressed',String(pinned));
+    const icon=el('canvas');
+    icon.width=30; icon.height=28;
+    icon.setAttribute('aria-hidden','true');
+    paintPotIcon(icon,pot.kind);
+    control.append(icon,el('span',potLabel(pot)),el('span',pinned?'已摆放':'添加','choice-state'));
+    return control;
+  });
+  query('#desktop-pot-list').replaceChildren(...choices);
+  choices.find(choice=>choice.dataset.potId===focused)?.focus();
+}
+
+function renderDesktopSettings(state) {
+  if (!state) return;
+  query('#desktop-position').value=state.placement;
+  desktopPin.checked=state.alwaysOnTop;
+}
+
+desktopBridge?.onStatus?.(renderDesktopSettings);
+
+query('#desktop-pots').onclick=async ()=>{
+  if (!garden) return;
+  desktopFeedback.textContent='';
+  desktopDialog.showModal();
+  renderDesktopPots();
+  try { renderDesktopSettings(await desktopBridge.status()); }
+  catch { desktopFeedback.textContent='暂时读不到摆件设置。'; }
+};
+
+desktopPin.onchange=async ()=>{
+  const checked=desktopPin.checked;
+  desktopPin.disabled=true;
+  try {
+    const state=await desktopBridge.pin(checked);
+    renderDesktopSettings(state);
+    desktopFeedback.textContent=state.message;
+  } catch {
+    desktopPin.checked=!checked;
+    desktopFeedback.textContent='暂时无法调整摆件置顶。';
+  } finally { desktopPin.disabled=false; }
+};
+query('#open-desktop').onclick=async event=>{
+  const control=event.currentTarget;
+  control.disabled=true;
+  desktopFeedback.textContent='正在打开桌面摆件…';
+  try {
+    if (!garden.desktopPots?.length) {
+      desktopFeedback.textContent='请先选择一盆。';
+      return;
+    }
+    desktopFeedback.textContent=(await desktopBridge.show()).message;
+  } catch {
+    desktopFeedback.textContent='连接不上种植角。请检查试玩服务是否在运行。';
+  } finally {
+    control.disabled=false;
+  }
+};
+
+query('#hide-desktop').onclick=async ()=>{
+  try { desktopFeedback.textContent=(await desktopBridge.hide()).message; }
+  catch { desktopFeedback.textContent='暂时无法隐藏摆件。'; }
+};
+query('#desktop-position').onchange=async event=>{
+  try { await desktopBridge.place(event.target.value); }
+  catch { desktopFeedback.textContent='暂时无法调整摆件位置。'; }
+};
+
 function render() {
   const pot = currentPot();
+  query('#desktop-pots').hidden=!desktopBridge || !Number.isInteger(garden.desktopCapacity);
   query('#day').textContent = `第 ${garden.day} 天`;
   renderClock();
   renderSceneHeader(pot);
@@ -754,6 +867,7 @@ function render() {
   for (const [kind, control] of Object.entries(tools)) control.setAttribute('aria-pressed', String(kind === tool));
   canvas.classList.toggle('cutting', tool === 'cut' && Boolean(pot?.plant));
   renderDesk(pot);
+  renderDesktopPots();
   renderSceneActions(pot);
   renderCareAlert(pot);
   renderGrowthTime(pot);
@@ -1209,8 +1323,14 @@ async function sync() {
   syncing=true;
   try {
     const response = await fetch('/api/garden', { cache: 'no-store' });
-    if (!response.ok) throw new Error();
     const newState = await response.json();
+    if (newState.startup?.phase==='catching-up') {
+      showTimeFlight(newState.startup);
+      return;
+    }
+    if (!response.ok) { finishTimeFlight(); throw new Error(newState.error); }
+    showTimeFlight(newState.startup);
+    finishTimeFlight();
     if (busy || newState.revision < (garden?.revision ?? -1)) return;
     if (newState.revision === garden?.revision) {
       if (newState.clock?.elapsed > (garden.clock?.elapsed ?? 0)) syncTime(newState);
@@ -1218,6 +1338,7 @@ async function sync() {
     }
     const previous = garden;
     install(newState);
+    query('#garden').setAttribute('aria-busy','false');
     const latest = newState.log.at(-1)?.message;
     if (previous && newState.day>previous.day) animation('next_day',previous,{});
     else if (previous) {
@@ -1231,12 +1352,26 @@ async function sync() {
   } finally { syncing=false; }
 }
 
+function showTimeFlight(startup) {
+  if (!startup || startup.offlineSeconds<1 || seenStartup===startup.id) return;
+  seenStartup=startup.id;
+  shownAt=performance.now();
+  timeFlight.hidden=false;
+}
+
+function finishTimeFlight() {
+  if (timeFlight.hidden || timeFlightTimer!==undefined) return;
+  timeFlightTimer=setTimeout(()=>{
+    timeFlight.hidden=true;
+    timeFlightTimer=undefined;
+  },Math.max(0,1000-(performance.now()-shownAt)));
+}
+
 try { await loadArt(); } catch { readout('有容器素材没加载成功。', true); }
 for (const [kind,control] of Object.entries(tools)) paintTool(control.firstElementChild,kind);
 await sync();
 refreshCityWeather();
 renderWeatherSetting();
-query('#garden').setAttribute('aria-busy', 'false');
 function refreshGarden() {
   if (document.hidden) return;
   refreshCityWeather();

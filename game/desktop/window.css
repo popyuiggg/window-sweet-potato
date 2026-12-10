@@ -1,0 +1,7 @@
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+[hidden] { display: none !important; }
+#pot { position: absolute; left: 0; bottom: 0; image-rendering: pixelated; cursor: grab; touch-action: none; }
+#pot.dragging { cursor: grabbing; }
+#care-bubble { position: absolute; z-index: 1; left: 50%; top: 7px; width: max-content; max-width: 176px; box-sizing: border-box; transform: translateX(-50%); padding: 5px 8px; border: 1px solid #ad865e; border-radius: 7px; box-shadow: 0 2px 4px #35241755; background: #fff1d7; color: #493222; font: 12px/1.45 "Microsoft YaHei UI", sans-serif; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+#care-bubble::after { content: ""; position: absolute; top: 100%; left: calc(50% - 4px); width: 7px; height: 7px; transform: translateY(-4px) rotate(45deg); border: solid #ad865e; border-width: 0 1px 1px 0; background: #fff1d7; }
+#status { position: absolute; right: 3px; top: 4px; padding: 3px 7px; border-radius: 5px; background: #432e22ee; color: #fff1d7; font: 11px "Microsoft YaHei UI", sans-serif; white-space: nowrap; }

@@ -40,6 +40,7 @@
             </div>
           </details>
           <button type="button" id="soil-view" class="button small" aria-pressed="false" hidden>看盆内</button>
+          <button type="button" id="desktop-pots" class="button small" aria-haspopup="dialog" hidden>桌面摆件</button>
           <label data-dev-only>查看<select id="pot-picker" aria-label="选择花盆"></select></label>
         </div>
       </div>
@@ -97,6 +98,12 @@
     </details>
     <button id="dev-toggle" type="button" class="dev-toggle" aria-pressed="false">开发者模式<span class="switch-indicator" aria-hidden="true"></span></button>
   </footer>
+  <section id="time-flight" class="time-flight" role="status" aria-live="polite" hidden>
+    <div class="time-flight-panel">
+      <div class="time-flight-track" aria-hidden="true"></div>
+      <p>正在时光飞逝……</p>
+    </div>
+  </section>
   <dialog id="dev-dialog" class="confirm-dialog" aria-labelledby="dev-title" aria-describedby="dev-message">
     <p id="dev-progress" class="confirm-progress"></p>
     <h2 id="dev-title">开启开发者模式</h2>
@@ -113,6 +120,28 @@
     <div class="confirm-actions">
       <button type="button" class="button" id="reset-cancel" autofocus>取消</button>
       <button type="button" class="button danger" id="reset-confirm"></button>
+    </div>
+  </dialog>
+  <dialog id="desktop-dialog" class="confirm-dialog desktop-dialog" aria-labelledby="desktop-title">
+    <header class="section-head"><h2 id="desktop-title">桌面摆件</h2><span id="desktop-count" class="count"></span></header>
+    <p class="confirm-message">选择一盆放到电脑桌面。</p>
+    <div id="desktop-preview" class="desktop-preview" aria-label="桌面摆件预览" hidden></div>
+    <div id="desktop-pot-list" class="desktop-pot-list"></div>
+    <div class="desktop-settings">
+      <label>摆件位置
+        <select id="desktop-position">
+          <option value="custom" disabled>自由摆放</option>
+          <option value="bottom-right">右下角</option><option value="bottom-left">左下角</option>
+          <option value="top-right">右上角</option><option value="top-left">左上角</option>
+        </select>
+      </label>
+      <label><input id="desktop-always-on-top" type="checkbox"> 保持置顶</label>
+    </div>
+    <p id="desktop-feedback" class="desktop-feedback" role="status"></p>
+    <div class="confirm-actions">
+      <form method="dialog"><button type="submit" class="button">完成</button></form>
+      <button type="button" class="button" id="hide-desktop">隐藏</button>
+      <button type="button" class="button primary" id="open-desktop">打开桌面摆件</button>
     </div>
   </dialog>
 </body>
