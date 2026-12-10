@@ -5,14 +5,15 @@ const path=require('node:path');
 const {Readable}=require('node:stream');
 const {createInterface}=require('node:readline');
 const {setTimeout:delay}=require('node:timers/promises');
+const {pathToFileURL,fileURLToPath}=require('node:url');
 const {app,BrowserWindow,Menu,Tray,ipcMain,nativeImage,screen}=require('electron');
+const {serverHost,portNumber,localHost}=require('../service-config.cjs');
+const {localPreferences,saveLocalPort,connectLocal,connectRemote}=require('./connection.cjs');
 
-const port=Number(process.env.SWEET_POTATO_TRIAL_PORT||43875);
-const origin=`http://127.0.0.1:${port}`;
-const homeUrl=`${origin}/`;
-const widgetUrl=`${origin}/desktop/`;
+const connectionPage=path.join(__dirname,'connection.html');
+const connectionUrl=pathToFileURL(connectionPage).href;
 const settingsDir=process.env.SWEET_POTATO_DESKTOP_DATA||
-  path.join(app.getPath('appData'),'SweetPotatoDesktop',String(port));
+  path.join(app.getPath('appData'),'SweetPotatoDesktop',process.env.SWEET_POTATO_TRIAL_PORT||'43875');
 const settingsFile=path.join(settingsDir,'window-settings.json');
 const placements=['bottom-right','bottom-left','top-right','top-left'];
 const widgetSize={width:200,height:194};
@@ -30,17 +31,58 @@ let placement=saved.placement==='custom' && position?'custom'
 let widgetDrag;
 let wantWidget=saved.visible===true;
 let widgetAlwaysOnTop=saved.alwaysOnTop===true;
+let mode=saved.mode==='remote'?'remote':'local';
+let remoteAddress=typeof saved.remoteAddress==='string'?saved.remoteAddress:'';
+let remotePort=Number.isInteger(saved.remotePort)?saved.remotePort:43875;
 let home,widget,tray,garden,opening,resolveWidget,revealTimer,connection,quitting=false;
 let connectionStatus='';
+let origin,requestedHome,attempt=0,editingConnection=false,phase='disconnected',detail='';
+
+function homeUrl() { return origin?`${origin}/`:null; }
+function widgetUrl() { return origin?`${origin}/desktop/`:null; }
 
 function savePreferences() {
-  try { fs.writeFileSync(settingsFile,JSON.stringify({placement,position,visible:wantWidget,alwaysOnTop:widgetAlwaysOnTop})); }
+  try {
+    fs.writeFileSync(settingsFile,JSON.stringify({placement,position,visible:wantWidget,alwaysOnTop:widgetAlwaysOnTop,mode,remoteAddress,remotePort}));
+  }
   catch { /* The current session can keep using its preferences. */ }
 }
 
-function restrictNavigation(win,url) {
+function restrictNavigation(win,allows) {
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-  win.webContents.on('will-navigate',(event,destination)=>{ if (destination!==url) event.preventDefault(); });
+  win.webContents.on('will-navigate',(event,destination)=>{ if (!allows(destination)) event.preventDefault(); });
+  win.webContents.on('will-redirect',(event,destination)=>{ if (!allows(destination)) event.preventDefault(); });
+}
+
+function isConnectionPage(url) {
+  try { return url?.startsWith('file:') && fileURLToPath(url)===connectionPage; }
+  catch { return false; }
+}
+
+function connectionView() {
+  let local;
+  try { local=localPreferences(); }
+  catch { local={host:'127.0.0.1',port:43875}; }
+  return {mode,remoteAddress,remotePort,localHost:localHost(local.host),localPort:local.port,phase,detail,editing:editingConnection};
+}
+
+function loadHome() {
+  if (!home || home.isDestroyed()) return;
+  const win=home;
+  const target=(phase==='connected' && !editingConnection?homeUrl():null)??connectionUrl;
+  if (win.webContents.getURL()===target && target===connectionUrl) {
+    win.webContents.send('connection:update',connectionView());
+  }
+  if (requestedHome===target) return;
+  requestedHome=target;
+  void win.loadURL(target).catch(()=>{
+    if (home!==win || win.isDestroyed() || requestedHome!==target) return;
+    requestedHome=undefined;
+    if (target===connectionUrl) return;
+    phase='disconnected';
+    detail='无法打开种植角。';
+    loadHome();
+  });
 }
 
 function showHome() {
@@ -49,11 +91,17 @@ function showHome() {
       width:1200,height:900,minWidth:445,minHeight:600,show:false,title:'窗边番薯',
       webPreferences:{preload:path.join(__dirname,'home-preload.cjs'),sandbox:true,contextIsolation:true,navigateOnDragDrop:false},
     });
-    restrictNavigation(home,homeUrl);
-    home.once('ready-to-show',()=>home?.show());
-    home.on('closed',()=>{ home=undefined; });
-    void home.loadURL(homeUrl).catch(()=>{ if (home && !home.isDestroyed()) home.destroy(); });
+    const win=home;
+    restrictNavigation(win,url=>url===homeUrl() || isConnectionPage(url));
+    win.once('ready-to-show',()=>{ if (!win.isDestroyed()) win.show(); });
+    win.on('closed',()=>{
+      if (home!==win) return;
+      home=undefined;
+      requestedHome=undefined;
+    });
+    loadHome();
   } else { home.show(); home.focus(); }
+  return home;
 }
 
 function widgetBounds() {
@@ -136,7 +184,8 @@ function ensureWidget() {
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,navigateOnDragDrop:false},
   });
   widget=win;
-  restrictNavigation(win,widgetUrl);
+  const url=widgetUrl();
+  restrictNavigation(win,destination=>destination===url);
   win.webContents.on('context-menu',()=>{
     let closed=false, selected;
     function runSelected() {
@@ -172,7 +221,7 @@ function ensureWidget() {
       clearTimeout(timeout);
       reject(new Error('桌面摆件未能启动。'));
     });
-    void win.loadURL(widgetUrl).catch(()=>{ if (!win.isDestroyed()) win.destroy(); });
+    void win.loadURL(url).catch(()=>{ if (!win.isDestroyed()) win.destroy(); });
   }).finally(()=>{
     opening=undefined;
     resolveWidget=undefined;
@@ -190,6 +239,7 @@ function reveal(win) {
 }
 
 async function showWidget(explicit=false) {
+  if (!origin || phase!=='connected') return {message:'请先连接服务器'};
   if (!selectedPot() && explicit) {
     const response=await fetch(`${origin}/api/garden`,{signal:AbortSignal.timeout(2000)});
     if (response.ok) garden=await response.json();
@@ -223,40 +273,89 @@ function applyStream(name,data) {
   }
 }
 
-async function connectGarden() {
-  while (!quitting) {
-    connection=new AbortController();
-    const timeout=setTimeout(()=>connection.abort(),2500);
+async function connectGarden(target,generation) {
+  while (!quitting && attempt===generation) {
+    const stream=new AbortController();
+    connection=stream;
+    const timeout=setTimeout(()=>stream.abort(),2500);
     try {
-      const response=await fetch(`${origin}/api/events`,{signal:connection.signal});
+      const response=await fetch(`${target}/api/events`,{signal:stream.signal,redirect:'error'});
       clearTimeout(timeout);
       if (!response.ok) {
         const {error}=await response.json();
         throw new Error(error);
       }
-      const lines=createInterface({input:Readable.fromWeb(response.body),crlfDelay:Infinity});
+      if (attempt!==generation || quitting) return;
+      if (phase!=='connected') { phase='connected'; detail=''; loadHome(); }
+      const input=Readable.fromWeb(response.body);
+      const lines=createInterface({input,crlfDelay:Infinity});
       let name='';
       for await (const line of lines) {
+        if (attempt!==generation || quitting) break;
         if (line.startsWith('event: ')) name=line.slice(7);
         if (line.startsWith('data: ')) applyStream(name,JSON.parse(line.slice(6)));
       }
+      if (attempt===generation && !quitting) throw new Error('与种植服务的连接已断开。');
     } catch (error) {
-      connectionStatus=error.message==='正在时光飞逝……'?error.message:'等待种植服务';
-      publish();
+      if (attempt===generation && !quitting) {
+        const catchingUp=error.message==='正在时光飞逝……';
+        connectionStatus=catchingUp?error.message:'等待种植服务';
+        publish();
+        if (!catchingUp) {
+          phase='disconnected';
+          detail='与种植服务的连接已断开。';
+          loadHome();
+        }
+      }
     } finally {
       clearTimeout(timeout);
-      connection.abort();
+      stream.abort();
     }
-    if (!quitting) await delay(750);
+    if (!quitting && attempt===generation) await delay(900);
+  }
+}
+
+async function beginConnection() {
+  const generation=++attempt;
+  connection?.abort();
+  phase='connecting';
+  detail=mode==='local'?'正在查找本地种植服务……':'正在连接服务器……';
+  loadHome();
+  try {
+    const target=mode==='local'?await connectLocal(()=>{
+      if (attempt===generation) { detail='正在启动本地种植服务……'; loadHome(); }
+    }):await connectRemote(remoteAddress,remotePort);
+    if (quitting || attempt!==generation) return;
+    const next=new URL(target).origin;
+    if (next!==origin) {
+      widget?.destroy();
+      garden=undefined;
+    }
+    origin=next;
+    phase='connected';
+    detail='';
+    editingConnection=false;
+    loadHome();
+    void connectGarden(origin,generation);
+  } catch (error) {
+    if (quitting || attempt!==generation) return;
+    widget?.hide();
+    phase='disconnected';
+    detail=error.message;
+    loadHome();
   }
 }
 
 function fromHome(event) {
-  return home && event.sender===home.webContents && event.senderFrame?.url===homeUrl;
+  return home && event.sender===home.webContents && event.senderFrame?.url===homeUrl();
+}
+
+function fromConnection(event) {
+  return home && event.sender===home.webContents && isConnectionPage(event.senderFrame?.url);
 }
 
 function fromWidget(event) {
-  return widget && event.sender===widget.webContents && event.senderFrame?.url===widgetUrl;
+  return widget && event.sender===widget.webContents && event.senderFrame?.url===widgetUrl();
 }
 
 function finishWidgetDrag() {
@@ -296,6 +395,39 @@ else {
       {label:'退出桌面客户端',click:()=>app.quit()},
     ]));
     tray.on('click',showHome);
+    ipcMain.handle('home:connection',event=>{
+      if (!fromHome(event)) return;
+      editingConnection=true;
+      loadHome();
+    });
+    ipcMain.handle('connection:state',event=>fromConnection(event)?connectionView():null);
+    ipcMain.handle('connection:open',event=>{
+      if (!fromConnection(event)) return;
+      editingConnection=true;
+      loadHome();
+    });
+    ipcMain.handle('connection:close',event=>{
+      if (!fromConnection(event)) return;
+      editingConnection=false;
+      loadHome();
+    });
+    ipcMain.handle('connection:save',async (event,settings)=>{
+      if (!fromConnection(event) || !['local','remote'].includes(settings?.mode)) return;
+      try {
+        if (settings.mode==='local') saveLocalPort(settings.port);
+        else {
+          const address=serverHost(settings.address);
+          remotePort=portNumber(settings.port);
+          remoteAddress=address;
+        }
+        mode=settings.mode;
+        savePreferences();
+        void beginConnection();
+      } catch (error) {
+        detail=error.message;
+        loadHome();
+      }
+    });
     ipcMain.on('widget:ready',event=>{
       if (fromWidget(event)) resolveWidget?.();
     });
@@ -342,7 +474,6 @@ else {
     });
     screen.on('display-metrics-changed',()=>widget?.setBounds(widgetBounds()));
     screen.on('display-removed',()=>widget?.setBounds(widgetBounds()));
-    showHome();
-    void connectGarden();
+    showHome().webContents.once('did-finish-load',()=>{ void beginConnection(); });
   });
 }

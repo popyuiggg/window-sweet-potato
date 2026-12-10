@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <title>窗边番薯</title>
+  <link rel="stylesheet" href="./connection.css">
+  <script src="./connection-page.js" defer></script>
+</head>
+<body>
+  <header><img src="../room-art/clay-v2.png" alt="" width="25" height="25">窗边番薯</header>
+  <main>
+    <section id="connection-welcome" class="card welcome" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">请先连接服务器</h1>
+      <p id="welcome-detail" role="status" hidden></p>
+      <button type="button" id="open-connection">打开连接设置</button>
+    </section>
+    <form id="connection-form" class="card" aria-labelledby="settings-title" hidden>
+      <h1 id="settings-title">连接设置</h1>
+      <fieldset>
+        <legend>运行方式</legend>
+        <label><input type="radio" name="mode" value="local" checked> 本地运行</label>
+        <label><input type="radio" name="mode" value="remote"> 连接服务器</label>
+      </fieldset>
+      <div class="address-fields">
+        <label>服务器地址<input id="server-address" type="text" placeholder="例如 192.168.1.10" required spellcheck="false"></label>
+        <label>端口<input id="server-port" type="number" min="1" max="65535" step="1" inputmode="numeric" required></label>
+      </div>
+      <p id="local-hint">本机端口保存在服务目录的 config.json 里，服务重启后使用新端口。</p>
+      <p id="connection-feedback" role="status" hidden></p>
+      <div class="form-actions">
+        <button type="button" id="close-connection" class="secondary">返回</button>
+        <button type="submit" id="connect">保存并连接</button>
+      </div>
+    </form>
+  </main>
+  <footer><button type="button" id="connection-settings" class="secondary">连接设置</button></footer>
+</body>
+</html>

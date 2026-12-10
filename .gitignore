@@ -6,3 +6,6 @@ work/
 *.log
 garden-vines.json
 garden-vines.json.tmp
+game/config.json
+.garden-runtime.json
+.garden-write-lock*/

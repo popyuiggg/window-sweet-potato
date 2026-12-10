@@ -594,11 +594,22 @@ function renderNotes() {
   const scroll=notes.scrollTop;
   notes.replaceChildren();
   if (!garden.notes.length) notes.append(el('p','还没有便条。','notes-empty'));
-  for (const note of garden.notes.slice(-visibleNotes).reverse()) {
+  for (const [index,note] of garden.notes.slice(-visibleNotes).reverse().entries()) {
     const item = el('article',undefined,`note-card${note.actor==='AI'?' note-ai':''}`);
     const header=el('header');
     const pot=note.potId && potName(note.potId);
-    header.append(el('strong',note.actor),el('span',`第 ${note.day} 天${pot?` · ${pot}`:''}`));
+    const remove=button('删除',async ()=>{
+      remove.disabled=true;
+      const deleted=await play('delete_note',{noteId:note.id},{animate:false});
+      remove.disabled=false;
+      if (deleted) {
+        const remaining=notes.querySelectorAll('.note-delete');
+        const next=remaining[Math.min(index,remaining.length-1)]??query('#note-input');
+        next.focus({preventScroll:true});
+      }
+    },'note-delete');
+    remove.setAttribute('aria-label','删除便条');
+    header.append(el('strong',note.actor),el('span',`第 ${note.day} 天${pot?` · ${pot}`:''}`),remove);
     item.append(header,el('p',note.text));
     notes.append(item);
   }
@@ -739,6 +750,11 @@ const desktopDialog=query('#desktop-dialog');
 const desktopFeedback=query('#desktop-feedback');
 const desktopBridge=window.gardenDesktop;
 const desktopPin=query('#desktop-always-on-top');
+const connectionSettings=query('#connection-settings');
+if (desktopBridge?.openConnection) {
+  connectionSettings.hidden=false;
+  connectionSettings.onclick=()=>desktopBridge.openConnection();
+}
 const timeFlight=query('#time-flight');
 let seenStartup='', shownAt=0, timeFlightTimer;
 let desktopListKey='';

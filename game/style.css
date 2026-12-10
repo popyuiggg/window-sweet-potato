@@ -148,6 +148,8 @@ summary { cursor: pointer; }
 .note-card header strong { color: #765239; font-size: 12px; }
 .note-card.note-ai header strong { color: #4f6539; }
 .note-card header span, .history li, .notes-empty { color: var(--subtle); font-size: 12px; }
+.note-card .note-delete { margin-left: auto; padding: 2px 6px; border-color: transparent; background: transparent; color: #805344; font-size: 12px; }
+.note-card .note-delete:hover { background: #853f2c14; border-color: #ad786863; }
 .note-card p { margin-top: 4px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes-more { grid-column: 1/-1; justify-self: start; }
 .history ol { padding-left: 17px; margin-bottom: 1px; }

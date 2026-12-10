@@ -2,17 +2,39 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { createGarden, resetGarden, readGarden, changeGarden, advanceClock, advanceCuttings } = require('./garden.cjs');
 const artwork = require('./room-art.json');
 const { dataDirectory, offlineSeconds, replayOffline } = require('./service-lifecycle.cjs');
+const {serviceName,writeJson,portNumber,serverHost,serverOrigin,localHost,servicePaths,profileId,readServiceConfig,parseServiceArgs}=require('./service-config.cjs');
+const {acquireServiceOwner}=require('./service-owner.cjs');
 
-const port = Number(process.env.SWEET_POTATO_TRIAL_PORT || 43875);
-const address = `127.0.0.1:${port}`;
-const origin = `http://${address}`;
-const saveDirectory = dataDirectory();
-const filename = process.env.SWEET_POTATO_TRIAL_SAVE || path.join(saveDirectory, 'garden-vines.json');
+let options,paths,config,requestedPort,host;
+try {
+  options=parseServiceArgs(process.argv.slice(2));
+  if (options.help) {
+    process.stdout.write('node game/server.cjs [--port 43875] [--host 127.0.0.1] [--data-dir 目录] [--open]\n');
+    process.exit(0);
+  }
+  paths=servicePaths(__dirname,process.env,options['data-dir']);
+  config=readServiceConfig(paths);
+  requestedPort=portNumber(options.port??process.env.SWEET_POTATO_TRIAL_PORT??config.port,true);
+  host=serverHost(options.host??config.host);
+} catch (error) {
+  process.stderr.write(`${error.message}\n`);
+  process.exit(1);
+}
+const filename=paths.saveFile;
+let profile,port=requestedPort,origin=serverOrigin(localHost(host),port);
+const acceptedHosts=new Set([host,'localhost','127.0.0.1','::1']);
+if (host==='0.0.0.0' || host==='::') {
+  acceptedHosts.add(os.hostname().toLowerCase());
+  for (const items of Object.values(os.networkInterfaces())) {
+    for (const entry of items??[]) acceptedHosts.add(entry.address.toLowerCase());
+  }
+}
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
@@ -41,21 +63,21 @@ function existingGarden() {
   const saved=readSave(filename);
   if (saved) return saved;
   if (!process.env.SWEET_POTATO_TRIAL_SAVE) {
-    // Keep reading the predecessor until the player's first saved action in this version.
-    const predecessor = ['garden-v1.json', 'garden-vine-v2.json']
-      .map(name => readSave(path.join(saveDirectory, name)))
+    const candidates=['garden-v1.json','garden-vine-v2.json'].map(name=>path.join(paths.dataDir,name));
+    if (paths.portableDefault) {
+      const legacy=dataDirectory();
+      candidates.push(...['garden-vines.json','garden-v1.json','garden-vine-v2.json'].map(name=>path.join(legacy,name)));
+    }
+    const predecessor=candidates.map(readSave)
       .filter(Boolean).sort((a, b) => b.revision - a.revision)[0];
     if (predecessor) return predecessor;
   }
   return null;
 }
 
-let garden=existingGarden();
+let garden=null;
 const startedAt=Date.now();
-const missedSeconds=offlineSeconds(garden,startedAt);
-let startup={
-  phase:missedSeconds>0?'catching-up':'ready',id:String(startedAt),offlineSeconds:missedSeconds,
-};
+let startup={phase:'starting',id:String(startedAt),offlineSeconds:0};
 const subscribers=new Set();
 let lastCheckpoint=0;
 
@@ -102,7 +124,7 @@ async function prepareGarden() {
   try {
     if (garden) {
       const next=await replayOffline(garden,startedAt);
-      if (next!==garden || (garden.clock?.running && !Number.isFinite(garden.savedAt))) commit(next,startedAt);
+      if (next!==garden || !fs.existsSync(filename) || (garden.clock?.running && !Number.isFinite(garden.savedAt))) commit(next,startedAt);
     }
     lastTick=performance.now();
     startup={...startup,phase:'ready'};
@@ -149,10 +171,27 @@ async function requestData(request) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+function requestOrigin(hostHeader) {
+  if (!hostHeader || /[\s/@?#\\]/.test(hostHeader)) return null;
+  try {
+    const url=new URL(`http://${hostHeader}`);
+    const name=serverHost(url.hostname);
+    if (Number(url.port||80)===port && acceptedHosts.has(name)) return url.origin;
+  } catch { /* Reject malformed authorities. */ }
+  return null;
+}
+
 const server = http.createServer(async (request, response) => {
-  if (request.headers.host !== address) { json(response, 403, { error: '用试玩启动器提供的本机地址打开。' }); return; }
+  const origin=requestOrigin(request.headers.host);
+  if (!origin) { json(response, 403, { error: '请使用种植服务正在监听的地址。' }); return; }
+  if (request.method==='GET' && request.url==='/api/status') {
+    json(response,200,{service:serviceName,profile,port,phase:startup.phase});
+    return;
+  }
   if (startup.phase!=='ready' && request.url?.startsWith('/api/')) {
-    json(response,503,{error:startup.phase==='catching-up'?'正在时光飞逝……':'暂时无法恢复本地存档。',startup});
+    const message=startup.phase==='catching-up'?'正在时光飞逝……'
+      :startup.phase==='starting'?'正在启动本地种植服务……':'暂时无法恢复本地存档。';
+    json(response,503,{error:message,startup});
     return;
   }
   if (request.method === 'GET' && request.url === '/api/garden') {
@@ -245,7 +284,7 @@ function openTrial() {
 }
 
 server.on('error', async error => {
-  if (error.code === 'EADDRINUSE' && process.argv.includes('--open')) {
+  if (error.code === 'EADDRINUSE' && options.open) {
     try {
       const probe = await fetch(`${origin}/api/garden`, { signal: AbortSignal.timeout(800) });
       const state = await probe.json();
@@ -256,8 +295,27 @@ server.on('error', async error => {
   process.exitCode = 1;
 });
 
-server.listen(port, '127.0.0.1', () => {
+server.listen(requestedPort,host,()=>{
+  let release;
+  try {
+    port=server.address().port;
+    origin=serverOrigin(localHost(host),port);
+    release=acquireServiceOwner(paths.dataDir);
+    process.once('exit',release);
+    profile=profileId(paths.dataDir);
+    garden=existingGarden();
+    const missedSeconds=offlineSeconds(garden,startedAt);
+    startup={...startup,phase:missedSeconds>0?'catching-up':'ready',offlineSeconds:missedSeconds};
+    if (!config.present) writeJson(paths.configFile,{host,port});
+    writeJson(paths.runtimeFile,{service:serviceName,profile,host,port,pid:process.pid});
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    server.close();
+    process.exitCode=1;
+    return;
+  }
+  for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>process.exit(0));
   process.stdout.write(`Sweet Potato Trial  ${origin}/\nSave  ${filename}\n`);
-  if (process.argv.includes('--open')) openTrial();
+  if (options.open) openTrial();
   void prepareGarden();
 });

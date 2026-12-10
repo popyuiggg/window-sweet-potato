@@ -72,6 +72,11 @@ try {
   await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('exit',reject);});
   electron=await launch();
   const home=await electron.firstWindow();
+  await home.waitForURL(`${origin}/`,{waitUntil:'commit'}).catch(async error=>{
+    const status=await home.locator('#welcome-detail').textContent({timeout:1000}).catch(()=>null);
+    if (status) error.message+=`\nConnection status: ${status}`;
+    throw error;
+  });
   await home.locator('#garden[aria-busy="false"]').waitFor();
   assert.equal(home.url(),`${origin}/`);
   assert.equal(electron.windows().length,1);

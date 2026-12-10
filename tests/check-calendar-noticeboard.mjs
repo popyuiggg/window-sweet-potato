@@ -78,8 +78,33 @@ try {
   await board.click();
   await page.locator('.note-card.note-ai').getByText(testimony,{exact:true}).waitFor();
   assert.equal(await board.getAttribute('aria-expanded'),'true');
+  const twoPapers=await boardPixels();
+  const aiCard=page.locator('.note-card.note-ai').filter({hasText:testimony});
+  await aiCard.getByRole('button',{name:'删除便条'}).click();
+  await aiCard.waitFor({state:'detached'});
+  assert.equal(await page.locator('#note-count').textContent(),'1');
+  assert.notDeepEqual(await boardPixels(),twoPapers,'a deleted note disappears from the wall');
+  const onePaper=await boardPixels();
+
+  const remaining=await client.callTool({name:'read_garden_notes'});
+  assert(!remaining.isError);
+  assert.deepEqual(remaining.structuredContent.notes.map(note=>note.text),['我今天给水培篮补了水。']);
+  const [playerNote]=remaining.structuredContent.notes;
+  const deleted=await client.callTool({name:'tend_garden',arguments:{action:'delete_note',noteId:playerNote.id}});
+  assert(!deleted.isError,JSON.stringify(deleted.structuredContent));
+  await page.clock.runFor(2000);
+  await page.getByText('还没有便条。',{exact:true}).waitFor();
+  assert.equal(await page.locator('#note-count').textContent(),'0');
+  assert.notDeepEqual(await boardPixels(),onePaper,'an MCP deletion also refreshes the wall');
+  const duplicate=await client.callTool({name:'tend_garden',arguments:{action:'delete_note',noteId:playerNote.id}});
+  assert(duplicate.isError);
+  assert.deepEqual(JSON.parse(fs.readFileSync(env.SWEET_POTATO_TRIAL_SAVE,'utf8')).notes,[]);
+  await page.reload();
+  await page.waitForSelector('#garden[aria-busy="false"]');
+  await board.click();
+  await page.getByText('还没有便条。',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log(`Verified real calendar boundaries while paused, preview fallback, and both player and MCP notes on the wall and the shared board.\n${scratch}`);
+  console.log(`Verified calendar changes and shared notes, including deletion by the player and MCP, wall updates and save persistence.\n${scratch}`);
 } finally {
   if (client) await client.close();
   if (browser) await browser.close();

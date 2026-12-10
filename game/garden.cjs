@@ -861,6 +861,12 @@ function apply(garden, input, actor, now) {
       garden.notes.push({ id: id(garden, 'note'), text: message, potId: input.potId || null, day: garden.day, actor });
       return '留言已保存。';
     }
+    case 'delete_note': {
+      const index=garden.notes.findIndex(note=>note.id===input.noteId);
+      requireThat(typeof input.noteId==='string' && index>=0,'找不到这张便条，可能已经删除了。');
+      garden.notes.splice(index,1);
+      return '已删除这张便条。';
+    }
     default: throw new Error('没有这个照料动作。');
   }
 }

@@ -10,9 +10,9 @@
     "start": "node game/server.cjs --open",
     "service": "node game/server.cjs",
     "desktop": "node game/desktop/launch.cjs",
-    "build": "pwsh -NoProfile -File tools/render-window-cache.ps1 && node tools/build-scene.cjs && esbuild tools/mcp-source.mjs --bundle --platform=node --format=esm --target=node22 --minify --legal-comments=eof --outfile=game/mcp.mjs",
+    "build": "pwsh -NoProfile -File tools/render-window-cache.ps1 && node tools/build-scene.cjs && esbuild tools/mcp-source.mjs --bundle --platform=node --format=esm --target=node22 --minify --legal-comments=eof --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=game/mcp.mjs",
     "test": "node tests/run.mjs",
-    "test:desktop": "node tests/desktop-window.mjs"
+    "test:desktop": "node tests/desktop-window.mjs && node tests/desktop-connection.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",

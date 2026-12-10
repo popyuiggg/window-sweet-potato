@@ -1,14 +1,16 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { potSpecs } from '../game/pot-catalog.cjs';
+import {localHost,portNumber,readRuntime,readServiceConfig,serverOrigin,servicePaths} from '../game/service-config.cjs';
 
-const port = Number(process.env.SWEET_POTATO_TRIAL_PORT || 43875);
-const base = `http://127.0.0.1:${port}`;
+const paths=servicePaths(dirname(fileURLToPath(import.meta.url)));
 const configuredAiName=process.env.SWEET_POTATO_AI_NAME?.trim();
 const actions = [
   'open_starter', 'plant_starter', 'water', 'fertilize', 'loosen', 'cut', 'put_in_basket', 'discard_seedling',
-  'order_pot', 'open_parcel', 'transplant', 'shovel', 'take_harvest', 'plant_harvest', 'sweep_leaves', 'recover', 'next_day', 'set_clock', 'post_note',
+  'order_pot', 'open_parcel', 'transplant', 'shovel', 'take_harvest', 'plant_harvest', 'sweep_leaves', 'recover', 'next_day', 'set_clock', 'post_note', 'delete_note',
   'place_pot', 'store_pot', 'move_pot', 'set_lamp', 'set_desktop_pot', 'spray_pesticide', 'remove_pests',
 ];
 
@@ -17,7 +19,11 @@ function reply(data, isError = false) {
 }
 
 async function request(route, payload) {
+  let base='http://127.0.0.1:43875';
   try {
+    const config=readRuntime(paths)??readServiceConfig(paths);
+    const port=portNumber(process.env.SWEET_POTATO_TRIAL_PORT??config.port);
+    base=serverOrigin(localHost(config.host),port);
     const options = payload ? {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garden-Actor': 'ai' }, body: JSON.stringify(payload),
     } : {};
@@ -62,13 +68,13 @@ await serveStdio(() => {
     return reply(result.error ? result : { notes: result.notes }, Boolean(result.error));
   });
   server.registerTool('tend_garden', {
-    description: '执行与玩家相同的种植动作。先用 inspect_garden 获取 ID 和 revision。place_pot 将 potId 摆上桌，可传 replacePotIds 换下桌上的盆。store_pot 收起空盆。move_pot 用 potId 和 x 调整种植角位置，将 x 设为另一个盆的坐标可排序。set_desktop_pot 用 potId 和 pinned 选择或移除唯一的桌面摆件花盆。potId=basket 可补满水培篮。spray_pesticide 用 potId 喷洒杀虫剂，次日清除虫害。take_harvest 用 harvestId 取走红薯，每颗好薯会做成 3～4 条地瓜干，driedSweetPotatoes 是网兜里的总条数。sweep_leaves 按 leafId 扫一片，不传 leafId 扫全桌。set_clock 用 running 开启或暂停自然时间。set_lamp 用 lit 开灯或关灯。post_note 保存便条。',
+    description: '执行与玩家相同的种植动作。先用 inspect_garden 获取 ID 和 revision。place_pot 将 potId 摆上桌，可传 replacePotIds 换下桌上的盆。store_pot 收起空盆。move_pot 用 potId 和 x 调整种植角位置，将 x 设为另一个盆的坐标可排序。set_desktop_pot 用 potId 和 pinned 选择或移除唯一的桌面摆件花盆。potId=basket 可补满水培篮。spray_pesticide 用 potId 喷洒杀虫剂，次日清除虫害。take_harvest 用 harvestId 取走红薯，每颗好薯会做成 3～4 条地瓜干，driedSweetPotatoes 是网兜里的总条数。sweep_leaves 按 leafId 扫一片，不传 leafId 扫全桌。set_clock 用 running 开启或暂停自然时间。set_lamp 用 lit 开灯或关灯。post_note 保存便条。delete_note 按 noteId 删除指定便条，可用 read_garden_notes 查询 ID。',
     inputSchema: {
       action: z.enum(actions), revision: z.number().int().nonnegative().optional(), running: z.boolean().optional(), lit: z.boolean().optional(), pinned: z.boolean().optional(),
       potId: z.string().optional(), nodeId: z.number().int().optional(),
       x: z.number().optional(), replacePotIds: z.array(z.string()).max(2).optional(),
       cuttingId: z.string().optional(), seedlingId: z.string().optional(), parcelId: z.string().optional(),
-      harvestId: z.string().optional(), leafId: z.string().optional(), kind: z.enum(Object.keys(potSpecs)).optional(), text: z.string().max(500).optional(),
+      harvestId: z.string().optional(), leafId: z.string().optional(), noteId: z.string().min(1).optional(), kind: z.enum(Object.keys(potSpecs)).optional(), text: z.string().max(500).optional(),
     },
   }, async (args,context) => {
     const identity=context.mcpReq.envelope?.['io.modelcontextprotocol/clientInfo'] ?? server.server.getClientVersion();
