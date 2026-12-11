@@ -19,6 +19,8 @@ MCP 桥用本地 stdio 与 AI 客户端通信，再连接同机种植服务。�
 }
 ```
 
+使用 macOS 试玩包时，可以直接把 `command` 设为 `/Applications/窗边番薯.app/Contents/Resources/app/mcp`，并使用空的 `args` 数组。若 `.app` 放在其他目录，把路径改为实际位置。这个启动器使用试玩包自带的 Node.js。
+
 ## 自定义目录和 AI 名称
 
 如果服务使用了自定义数据目录，将其绝对路径填入 `SWEET_POTATO_TRIAL_DATA_DIR`。桥会从同一个目录读取实际运行端口或 `config.json`，端口只需要在服务端配置一次。桌面客户端选择「连接服务器」时，连接目标只影响桌面客户端。当前 MCP 桥应配置在种植服务所在的机器上。

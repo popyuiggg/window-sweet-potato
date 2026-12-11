@@ -7,7 +7,7 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { createGarden, resetGarden, readGarden, changeGarden, advanceClock, advanceCuttings } = require('./garden.cjs');
 const artwork = require('./room-art.json');
-const { dataDirectory, offlineSeconds, replayOffline } = require('./service-lifecycle.cjs');
+const { offlineSeconds, replayOffline } = require('./service-lifecycle.cjs');
 const {serviceName,writeJson,portNumber,serverHost,serverOrigin,localHost,servicePaths,profileId,readServiceConfig,parseServiceArgs}=require('./service-config.cjs');
 const {acquireServiceOwner}=require('./service-owner.cjs');
 const {attachServiceTray}=require('./service-tray.cjs');
@@ -65,9 +65,8 @@ function existingGarden() {
   if (saved) return saved;
   if (!process.env.SWEET_POTATO_TRIAL_SAVE) {
     const candidates=['garden-v1.json','garden-vine-v2.json'].map(name=>path.join(paths.dataDir,name));
-    if (paths.portableDefault) {
-      const legacy=dataDirectory();
-      candidates.push(...['garden-vines.json','garden-v1.json','garden-vine-v2.json'].map(name=>path.join(legacy,name)));
+    if (paths.legacyDirectory) {
+      candidates.push(...['garden-vines.json','garden-v1.json','garden-vine-v2.json'].map(name=>path.join(paths.legacyDirectory,name)));
     }
     const predecessor=candidates.map(readSave)
       .filter(Boolean).sort((a, b) => b.revision - a.revision)[0];

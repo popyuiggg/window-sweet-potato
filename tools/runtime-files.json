@@ -1,0 +1,21 @@
+[
+  "app.js",
+  "desktop",
+  "garden.cjs",
+  "index.html",
+  "leaf-development.cjs",
+  "mcp.mjs",
+  "pixel.js",
+  "pot-catalog.cjs",
+  "room-art.json",
+  "room-art",
+  "scene-layout.cjs",
+  "server.cjs",
+  "service-config.cjs",
+  "service-lifecycle.cjs",
+  "service-owner.cjs",
+  "service-tray.cjs",
+  "style.css",
+  "third-party-notices.txt",
+  "试玩说明.md"
+]

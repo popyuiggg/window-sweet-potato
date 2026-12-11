@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sweet-potato-trial": {
+      "command": "/Applications/窗边番薯.app/Contents/Resources/app/mcp",
+      "args": []
+    }
+  }
+}

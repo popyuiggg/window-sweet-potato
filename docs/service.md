@@ -24,13 +24,15 @@ node game/server.cjs --port 43910 --data-dir ./garden-data
 | `--open` | 服务启动后打开默认浏览器。 |
 | `--help` | 显示用法。 |
 
-## Windows 托盘
+## 系统托盘与菜单栏
 
 Windows 上启动种植服务后，任务栏右下角会出现「窗边番薯种植服务」图标。悬停可以看到端口号。双击或右键选「打开种植角」，会在浏览器里打开对应端口。右键选择「停止种植服务」会保存当前进度并结束后台服务。退出桌面客户端后，服务的托盘图标仍可使用。图标折叠时可点任务栏右下角的「^」查看。
 
+在 macOS 试玩包中，菜单栏的叶子图标对应独立种植服务。点击可打开网页版或停止服务，退出桌面客户端后依然可用。从源码运行前台服务时，可在终端按 Ctrl+C 停止。
+
 ## 配置和存档
 
-默认服务目录是仓库下的 `game/`。自定义目录优先使用 `--data-dir`，也可设置环境变量 `SWEET_POTATO_TRIAL_DATA_DIR`。桌面客户端和 MCP 使用自定义目录时，分别在其启动环境设置同一个绝对路径。
+macOS 版默认把存档和服务配置保存在 `~/Library/Application Support/SweetPotatoTrial/`。Windows 试玩包使用 `%LOCALAPPDATA%/SweetPotatoTrial/`，其他源码环境默认使用仓库下的 `game/`。自定义目录优先使用 `--data-dir`，也可设置环境变量 `SWEET_POTATO_TRIAL_DATA_DIR`。桌面客户端和 MCP 使用自定义目录时，分别在其启动环境设置同一个绝对路径。
 
 例如，Windows PowerShell 中可这样启动使用自定义目录的桌面客户端。
 
@@ -57,6 +59,8 @@ macOS 或 Linux 的终端可用 `SWEET_POTATO_TRIAL_DATA_DIR=/绝对路径/garde
 - `.garden-runtime.json` 记录运行实例的地址和端口，供同机客户端和 MCP 发现。一个数据目录同时只允许一个服务写入。
 
 备份或迁移时，先停止种植服务，再复制 `garden-vines.json` 和 `config.json`。用新目录启动服务，并让桌面客户端和 MCP 使用该目录。
+
+从 Windows 迁到 Mac 时，可把 `garden-vines.json` 复制到 Mac 的默认目录，再打开桌面客户端。旧存档位于 Windows 试玩包的默认目录，或源码目录下的 `game/`。如需保留原端口，也可复制 `config.json`。
 
 ## 桌面连接设置
 

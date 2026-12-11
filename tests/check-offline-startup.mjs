@@ -8,7 +8,8 @@ import {chromium} from 'playwright-core';
 
 const require=createRequire(import.meta.url);
 const {createGarden,changeGarden}=require('../game/garden.cjs');
-const {dataDirectory,offlineSeconds,replayOffline}=require('../game/service-lifecycle.cjs');
+const {dataDirectory,servicePaths}=require('../game/service-config.cjs');
+const {offlineSeconds,replayOffline}=require('../game/service-lifecycle.cjs');
 const hour=3600;
 const now=Date.now();
 const act=(garden,action,params={})=>changeGarden(garden,{action,...params},'玩家',now).garden;
@@ -29,6 +30,14 @@ const home=path.resolve('work/platform-profile');
 assert.equal(dataDirectory('linux',{},home),path.join(home,'.local','share','SweetPotatoTrial'));
 assert.equal(dataDirectory('darwin',{},home),path.join(home,'Library','Application Support','SweetPotatoTrial'));
 assert.equal(dataDirectory('win32',{LOCALAPPDATA:home}),path.join(home,'SweetPotatoTrial'));
+if (process.platform==='darwin') {
+  const source=path.resolve('game');
+  assert.equal(servicePaths(source,{}).dataDir,dataDirectory());
+  assert.equal(servicePaths(source,{}).legacyDirectory,source);
+  const custom=path.join(home,'custom');
+  assert.equal(servicePaths(source,{SWEET_POTATO_TRIAL_DATA_DIR:custom}).dataDir,custom);
+  assert.equal(servicePaths(source,{},custom).legacyDirectory,null);
+}
 
 const scratch=fs.mkdtempSync(path.resolve('work/offline-startup-'));
 const save=path.join(scratch,'garden.json');

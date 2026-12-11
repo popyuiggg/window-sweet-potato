@@ -63,16 +63,9 @@ try {
     }
     finally { $nodeZip.Dispose() }
 
-    $gameFiles = @(
-        'app.js', 'garden.cjs', 'index.html', 'leaf-development.cjs', 'mcp.mjs', 'pixel.js', 'pot-catalog.cjs',
-        'room-art.json', 'scene-layout.cjs', 'server.cjs', 'service-config.cjs', 'service-lifecycle.cjs', 'service-owner.cjs',
-        'service-tray.cjs', 'service-tray.ico', 'service-tray.ps1', 'style.css', 'third-party-notices.txt', '试玩说明.md'
-    )
+    $gameFiles = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'runtime-files.json') | ConvertFrom-Json) + @('service-tray.ico', 'service-tray.ps1')
     $gameSource = Join-Path $project 'game'
-    foreach ($file in $gameFiles) { Copy-Item -LiteralPath (Join-Path $gameSource $file) -Destination $game }
-    foreach ($directory in @('desktop', 'room-art')) {
-        Copy-Item -LiteralPath (Join-Path $gameSource $directory) -Destination $game -Recurse
-    }
+    foreach ($file in $gameFiles) { Copy-Item -LiteralPath (Join-Path $gameSource $file) -Destination $game -Recurse }
 
     $templates = Join-Path $PSScriptRoot 'windows-package'
     foreach ($file in @('configure.cjs', 'main.cjs', 'mcp.cjs')) {

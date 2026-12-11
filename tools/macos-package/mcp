@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+app=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+exec "$app/../runtime/node" "$app/game/mcp.mjs" "$@"

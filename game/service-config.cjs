@@ -1,6 +1,7 @@
 'use strict';
 
 const fs=require('node:fs');
+const os=require('node:os');
 const path=require('node:path');
 const {isIP}=require('node:net');
 const {createHash,randomUUID}=require('node:crypto');
@@ -52,14 +53,24 @@ function localHost(host) {
   return host==='0.0.0.0'?'127.0.0.1':host==='::'?'::1':host;
 }
 
+function dataDirectory(platform=process.platform,env=process.env,home=os.homedir()) {
+  const base=platform==='win32'?(env.LOCALAPPDATA||home)
+    :platform==='darwin'?path.join(home,'Library','Application Support')
+    :path.isAbsolute(env.XDG_DATA_HOME||'.')?env.XDG_DATA_HOME:path.join(home,'.local','share');
+  return path.join(base,'SweetPotatoTrial');
+}
+
 function servicePaths(fallbackDirectory,env=process.env,directory) {
   const saveOverride=env.SWEET_POTATO_TRIAL_SAVE;
   const override=directory||env.SWEET_POTATO_TRIAL_DATA_DIR;
-  const dataDir=path.resolve(override||(saveOverride?path.dirname(saveOverride):fallbackDirectory));
+  const nativeDirectory=dataDirectory(process.platform,env);
+  const defaultDirectory=process.platform==='darwin'?nativeDirectory:fallbackDirectory;
+  const legacyDirectory=process.platform==='darwin'?fallbackDirectory:nativeDirectory;
+  const dataDir=path.resolve(override||(saveOverride?path.dirname(saveOverride):defaultDirectory));
   return {
     dataDir,configFile:path.join(dataDir,'config.json'),runtimeFile:path.join(dataDir,'.garden-runtime.json'),
     saveFile:saveOverride?path.resolve(saveOverride):path.join(dataDir,'garden-vines.json'),
-    portableDefault:!override && !saveOverride,
+    legacyDirectory:!override && !saveOverride?legacyDirectory:null,
   };
 }
 
@@ -103,4 +114,4 @@ function parseServiceArgs(args) {
   return options;
 }
 
-module.exports={serviceName,readJson,writeJson,portNumber,serverHost,serverOrigin,localHost,servicePaths,profileId,readServiceConfig,readRuntime,parseServiceArgs};
+module.exports={serviceName,readJson,writeJson,portNumber,serverHost,serverOrigin,localHost,dataDirectory,servicePaths,profileId,readServiceConfig,readRuntime,parseServiceArgs};

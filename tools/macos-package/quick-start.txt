@@ -1,0 +1,14 @@
+窗边番薯 · macOS 试玩
+
+双击「窗边番薯.app」即可打开种植角，默认会启动本机的种植服务。
+选中一盆后，在「桌面摆件」里打开摆件。拖动摆件可以改变位置，右键可设置置顶或关闭。
+
+如只想打开网页版，可双击同目录的「启动种植服务.command」。
+关闭客户端后，种植服务会继续运行。用菜单栏的叶子图标可以打开网页版或停止种植服务。
+存档位于 ~/Library/Application Support/SweetPotatoTrial/。
+从 Windows 迁移时，先停止种植服务，再把旧存档目录里的 garden-vines.json 复制到这里。
+
+要让 AI 使用同一存档，先启动服务，再参考 mcp-config.example.json 添加 MCP。
+如果 App 放在其他位置，把 command 改成该 App 内 mcp 启动器的绝对路径。
+
+这个本地构建使用临时签名，尚未经过 Apple 公证。
